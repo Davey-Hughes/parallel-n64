@@ -89,6 +89,7 @@
 #endif
 
 #include <file/file_path.h>
+#include <streams/file_stream.h>
 #ifndef PATH_DEFAULT_SLASH
 #if defined(_WIN32)
 #define PATH_DEFAULT_SLASH() "\\"
@@ -347,6 +348,10 @@ static void open_eep_file(struct file_storage* storage)
 extern char* retro_dd_path_rom;
 static void load_dd_rom(uint8_t* rom, size_t* rom_size, uint8_t* disk_region)
 {
+    RFILE* file;
+    int64_t size;
+    int64_t read_size;
+
     /* set the DD rom region */
     if (g_media_loader.set_dd_rom_region != NULL)
     {
@@ -386,25 +391,27 @@ static void load_dd_rom(uint8_t* rom, size_t* rom_size, uint8_t* disk_region)
         goto no_dd;
     }
 
-    struct file_storage dd_rom;
-    memset(&dd_rom, 0, sizeof(dd_rom));
-
-    if (open_rom_file_storage(&dd_rom, dd_ipl_rom_filename) != file_ok) {
+    file = filestream_open(dd_ipl_rom_filename, RETRO_VFS_FILE_ACCESS_READ,
+                           RETRO_VFS_FILE_ACCESS_HINT_NONE);
+    if (file == NULL) {
         DebugMessage(M64MSG_WARNING, "Failed to load DD IPL ROM: %s", dd_ipl_rom_filename);
         goto no_dd;
     }
 
-    DebugMessage(M64MSG_INFO, "DD IPL ROM: %s", dd_ipl_rom_filename);
-
-    /* load and swap DD IPL ROM; it has to fit its memory block */
-    *rom_size = g_ifile_storage_ro.size(&dd_rom);
-    if (*rom_size < 4 || *rom_size > DD_ROM_MAX_SIZE) {
-        DebugMessage(M64MSG_ERROR, "Invalid DD IPL ROM size: %u", (unsigned)*rom_size);
-        close_file_storage(&dd_rom);
+    size = filestream_get_size(file);
+    if (size < 4 || size > DD_ROM_MAX_SIZE) {
+        DebugMessage(M64MSG_ERROR, "Invalid DD IPL ROM size: %lld", (long long)size);
+        filestream_close(file);
         goto no_dd;
     }
-    memcpy(rom, g_ifile_storage_ro.data(&dd_rom), *rom_size);
-    close_file_storage(&dd_rom);
+    read_size = filestream_read(file, rom, size);
+    filestream_close(file);
+    if (read_size != size) {
+        DebugMessage(M64MSG_WARNING, "Failed to read DD IPL ROM: %s", dd_ipl_rom_filename);
+        goto no_dd;
+    }
+    *rom_size = (size_t)size;
+    DebugMessage(M64MSG_INFO, "DD IPL ROM: %s", dd_ipl_rom_filename);
 
     /* fetch 1st word to identify IPL ROM format */
     /* FIXME: use more robust ROM detection heuristic - do the same for regular ROMs */

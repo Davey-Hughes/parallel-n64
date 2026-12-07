@@ -1525,6 +1525,9 @@ check-dd-memory: $(TARGET) lrhost$(EXE_EXT) dd_ipl_hle_test$(EXE_EXT)
 		./dd_ipl_hle_test$(EXE_EXT) check "$$dir/ram.bin" 43; \
 	done; \
 	LRHOST_REFUSE_VFS_WRITES=1 LRHOST_RELOAD_CONTENT=expected.ndd run secondary; \
+	./dd_ipl_hle_test$(EXE_EXT) check "$$dir/ram.bin" 43; \
+	printf 'bad!' > "$$dir/lrhost-system/64DD_IPL.bin"; \
+	LRHOST_REFUSE_VFS_WRITES=1 run secondary; \
 	./dd_ipl_hle_test$(EXE_EXT) check "$$dir/ram.bin" 43
 
 # A straight-line block longer than ari64's instruction buffer, booted
