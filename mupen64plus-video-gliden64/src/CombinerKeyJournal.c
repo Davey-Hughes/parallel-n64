@@ -12,6 +12,8 @@
 
 #include "CombinerKeyJournal.h"
 
+extern bool n64_save_can_persist(void);
+
 #define QUEUE_SIZE 256u /* a power of two */
 #define BATCH      32u
 #define LINE_SIZE  19u  /* 16 hex digits, a space, a hex digit, a newline */
@@ -180,7 +182,7 @@ static combiner_journal_t *journal_new(const char *path, const char *lines_path,
    char *copy;
    size_t len;
 
-   if (!at || !(j = (combiner_journal_t*)calloc(1, sizeof(*j))))
+   if (!n64_save_can_persist() || !at || !(j = (combiner_journal_t*)calloc(1, sizeof(*j))))
       return NULL;
    retro_atomic_size_init(&j->head, 0);
    retro_atomic_size_init(&j->tail, 0);
@@ -474,7 +476,7 @@ int combiner_journal_gather(const char *path, uint32_t version, const char *fold
    char    file[PATH_MAX_LENGTH];
    int     ok = 1;
 
-   if (filestream_exists(path) || !(d = retro_opendir(folder)))
+   if (!n64_save_can_persist() || filestream_exists(path) || !(d = retro_opendir(folder)))
       return 0;
    while (retro_readdir(d))
    {

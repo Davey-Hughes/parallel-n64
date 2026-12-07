@@ -42,6 +42,7 @@ RICE_HIDDEN rice_gl_calls rice_gl = {
 #include <retro_miscellaneous.h>
 
 const char *retro_get_system_directory(void);
+extern bool n64_save_can_persist(void);
 
 /* One file every game shares (glitch64_vk_cache.h's form): the combiners
  * met, each with the blend functions it drew with and the games that drew
@@ -901,11 +902,16 @@ static void cache_save(void)
 {
     size_t size = 0;
     int changed = 0;
-    void *pipelines = vkr_destroy_taking_cache(vk.r, &size, &changed);
+    const bool writable = n64_save_can_persist();
+    void *pipelines = NULL;
+    if (writable)
+        pipelines = vkr_destroy_taking_cache(vk.r, &size, &changed);
+    else
+        vkr_destroy(vk.r);
     const unsigned kept = vk.cache.records ? vk.cache.count : 0;
     uint32_t *records;
 
-    if (vk.cache_path[0] && (vk.own_dirty || changed)
+    if (writable && vk.cache_path[0] && (vk.own_dirty || changed)
           && (records = (uint32_t*)malloc(((size_t)kept + vk.n_own + 1) * VK_RECORD_WORDS * 4)))
     {
         unsigned i, k, n = kept;
@@ -1026,7 +1032,8 @@ int rice_vk_open(void)
         const char *system = retro_get_system_directory();
         fill_pathname_join(folder, system ? system : "", "ParallelN64", sizeof(folder));
         fill_pathname_join(folder, folder, "shaders", sizeof(folder));
-        path_mkdir(folder);
+        if (n64_save_can_persist())
+            path_mkdir(folder);
         fill_pathname_join(vk.cache_path, folder, VK_CACHE_NAME, sizeof(vk.cache_path));
     }
     {

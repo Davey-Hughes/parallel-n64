@@ -233,6 +233,12 @@ size_t granite_pipeline_record_table_get(granite_pipeline_record_table_t *table,
 }
 
 static unsigned files_loaded, files_saved;
+static bool cache_writable = true;
+bool n64_save_can_persist(void)
+{
+	return cache_writable;
+}
+
 void rdp_pipeline_files_load(rdp_pipeline_files_t *f, const char *dir)
 {
 	(void)dir;
@@ -545,6 +551,15 @@ int main(void)
 	CHECK(live_images == 0, "every image let go");
 	CHECK(files_saved == 1 && devices_freed == 1 && contexts_destroyed >= 1, "the files saved, the device freed");
 	CHECK(owned_destroyed == 0, "the device left to the frontend, whose it is");
+
+	cache_writable = false;
+	before = files_loaded;
+	CHECK(parallel_create_device(&fc, VK_NULL_HANDLE, gpu, VK_NULL_HANDLE, get_proc, NULL, 0, NULL, 0, NULL),
+			"read-only device");
+	CHECK(parallel_init(&vulkan) && files_loaded == before + 1, "read-only still loads the pipeline files");
+	parallel_deinit();
+	CHECK(files_saved == 1, "read-only teardown saves no pipeline files");
+	cache_writable = true;
 
 	/* a device the processor cannot run: "ERR" */
 	processor_unsupported = true;

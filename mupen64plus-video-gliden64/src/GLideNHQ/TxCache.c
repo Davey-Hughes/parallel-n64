@@ -390,6 +390,8 @@ static int by_checksum(const void *a, const void *b)
 	return x < y ? -1 : x > y;
 }
 
+extern bool n64_save_can_persist(void);
+
 boolean txcache_save(txcache *c, const char *path, const char *filename, int config)
 {
 	char *fullPath;
@@ -397,7 +399,7 @@ boolean txcache_save(txcache *c, const char *path, const char *filename, int con
 	txcache_entry **all;
 	unsigned i, n = 0;
 
-	if (!c->count)
+	if (!n64_save_can_persist() || !c->count)
 		return 0;
 
 	/* dump cache to disk */

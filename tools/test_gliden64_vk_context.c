@@ -124,6 +124,7 @@ vkr_renderer *vkr_create_lent(const struct retro_hw_render_interface_vulkan *_vk
 /* the pipeline cache handed back, changed or not */
 static const unsigned char takenBlob[4] = { 9, 8, 7, 6 };
 static int takeChanged;
+void vkr_destroy(vkr_renderer *_r) { say("destroy:%d", _r == RENDERER); }
 void *vkr_destroy_taking_cache(vkr_renderer *_r, size_t *_size, int *_changed)
 {
 	void *b;
@@ -425,6 +426,7 @@ static void known(void *_ctx, uint64_t _key, unsigned _hwl)
 static int mkdirOk = 1;
 static char mkdirAsked[600];
 bool path_mkdir(const char *_dir) { strcpy(mkdirAsked, _dir); return mkdirOk != 0; }
+bool path_is_directory(const char *_dir) { (void)_dir; return mkdirOk != 0; }
 size_t fill_pathname_join(char *_out, const char *_dir, const char *_name, size_t _size)
 {
 	return (size_t)snprintf(_out, _size, "%s/%s", _dir, _name);

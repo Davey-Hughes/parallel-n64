@@ -31,20 +31,28 @@
 #include "rdp_pipeline_files.h"
 #include "pipeline_record_list.h"
 
+extern bool n64_save_can_persist(void);
+
 bool rdp_pipeline_file_path(const char *system_dir, char *s, size_t len, const char *name)
 {
 	char folder[PATH_MAX_LENGTH];
 	char old[PATH_MAX_LENGTH];
+	bool writable = n64_save_can_persist();
 
 	if (!system_dir || !*system_dir)
 		return false;
 	fill_pathname_join_special(folder, system_dir, "ParallelN64", sizeof(folder));
-	if (!path_mkdir(folder))
+	if (writable && !path_mkdir(folder))
 		return false;
 	fill_pathname_join_special(s, folder, name, len);
 	fill_pathname_join_special(old, system_dir, name, sizeof(old));
 	if (!filestream_exists(s) && filestream_exists(old))
-		filestream_rename(old, s);
+	{
+		if (writable)
+			filestream_rename(old, s);
+		else
+			strlcpy(s, old, len);
+	}
 	return true;
 }
 

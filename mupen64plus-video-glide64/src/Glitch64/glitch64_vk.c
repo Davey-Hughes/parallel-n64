@@ -864,10 +864,15 @@ static void cache_save(void)
 {
    size_t size = 0;
    int changed = 0;
-   void *pipelines = vkr_destroy_taking_cache(vk.r, &size, &changed);
+   const bool writable = n64_save_can_persist();
+   void *pipelines = NULL;
+   if (writable)
+      pipelines = vkr_destroy_taking_cache(vk.r, &size, &changed);
+   else
+      vkr_destroy(vk.r);
    uint32_t *records;
 
-   if (vk.cache_path[0] && (vk.own_dirty || vk.migrating || changed)
+   if (writable && vk.cache_path[0] && (vk.own_dirty || vk.migrating || changed)
          && (records = (uint32_t*)malloc(((size_t)vk.kept_count + vk.n_own + 1) * VK_RECORD_WORDS * 4)))
    {
       /* the records kept as they are, every game's; this one's merged in
@@ -980,7 +985,8 @@ uint32_t vk_grSstWinOpen(void)
       const char *system = retro_get_system_directory();
       fill_pathname_join(vk.cache_folder, system ? system : "", "ParallelN64", sizeof(vk.cache_folder));
       fill_pathname_join(vk.cache_folder, vk.cache_folder, "shaders", sizeof(vk.cache_folder));
-      path_mkdir(vk.cache_folder);
+      if (n64_save_can_persist())
+         path_mkdir(vk.cache_folder);
       fill_pathname_join(vk.cache_path, vk.cache_folder, VK_CACHE_NAME, sizeof(vk.cache_path));
    }
    {

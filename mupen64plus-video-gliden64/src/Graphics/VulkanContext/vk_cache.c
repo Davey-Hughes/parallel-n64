@@ -72,6 +72,8 @@ unsigned vk_cache_shapes(const vk_cache *_c, combiner_journal_key_t _cb, void *_
 	return records_of(_c, VK_CACHE_RECORD_SHAPE, _cb, _ctx);
 }
 
+extern bool n64_save_can_persist(void);
+
 void vk_cache_close(vk_cache *_c, const char *_path)
 {
 	const int64_t whole = _c->cut ?
@@ -81,7 +83,7 @@ void vk_cache_close(vk_cache *_c, const char *_path)
 		filestream_close(_c->file);
 	free(_c->copy);
 	memset(_c, 0, sizeof(*_c));
-	if ((whole != 0 || old) && _path != NULL && *_path != '\0') {
+	if ((whole != 0 || old) && _path != NULL && *_path != '\0' && n64_save_can_persist()) {
 		RFILE *f = filestream_open(_path, RETRO_VFS_FILE_ACCESS_READ_WRITE |
 			RETRO_VFS_FILE_ACCESS_UPDATE_EXISTING, RETRO_VFS_FILE_ACCESS_HINT_NONE);
 		if (f != NULL) {
@@ -113,7 +115,7 @@ int vk_cache_write(const char *_path, const void *_pipelines, size_t _size,
 	h[0] = VK_CACHE_MAGIC;
 	h[1] = VK_CACHE_VERSION;
 	h[2] = (uint32_t)_size;
-	if ((size_t)h[2] != _size || _path == NULL || *_path == '\0' ||
+	if (!n64_save_can_persist() || (size_t)h[2] != _size || _path == NULL || *_path == '\0' ||
 			(f = filestream_open(_path, RETRO_VFS_FILE_ACCESS_WRITE, RETRO_VFS_FILE_ACCESS_HINT_NONE)) == NULL)
 		return 0;
 	/* each part from where it is */

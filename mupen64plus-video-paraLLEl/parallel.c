@@ -52,6 +52,7 @@
 
 extern retro_log_printf_t log_cb;
 extern retro_environment_t environ_cb;
+extern bool n64_save_can_persist(void);
 extern int retro_return(bool just_flipping);
 
 /* Per sync index; the frontend's index mask is 32 bits */
@@ -494,7 +495,8 @@ void parallel_deinit(void)
 	destroy_processor();
 	if (have_device)
 	{
-		pipeline_files_save();
+		if (n64_save_can_persist())
+			pipeline_files_save();
 		granite_device_free(&device);
 		have_device = false;
 	}

@@ -664,13 +664,15 @@ static void reserve_memory(void)
 #define GAME_SUFFIX ".Vulkan.cache"
 
 /* the shaders folder, made, or the cache folder where it cannot be */
+extern bool n64_save_can_persist(void);
+
 static void cache_folder(char *_path, size_t _size)
 {
 	size_t len;
 	gli_api_user_cache_path(_path, _size);
 	len = strlen(_path);
 	strlcat(_path, "/shaders", _size);
-	if (!path_mkdir(_path))
+	if (n64_save_can_persist() ? !path_mkdir(_path) : !path_is_directory(_path))
 		_path[len] = '\0';
 }
 
@@ -864,7 +866,7 @@ static void init(void *_p)
 		gather_before(folder);
 		gli_api_user_cache_path(old, sizeof(old));
 		strlcat(old, OLD_JOURNAL ".pipelines", sizeof(old));
-		if (filestream_exists(old))
+		if (n64_save_can_persist() && filestream_exists(old))
 			filestream_delete(old);
 		create(CTX(_p), s_cache.beforePipelines, s_cache.beforePipelinesSize);
 	} else
@@ -884,13 +886,18 @@ static void destroy(void *_p)
 	size_t size = 0;
 	int changed = 0, written = 0;
 	const int made = g_r != NULL;
-	void *pipelines = vkr_destroy_taking_cache(g_r, &size, &changed);
+	const bool writable = n64_save_can_persist();
+	void *pipelines = NULL;
 	(void)_p;
+	if (writable)
+		pipelines = vkr_destroy_taking_cache(g_r, &size, &changed);
+	else
+		vkr_destroy(g_r);
 	g_r = NULL;
 	if (changed)
 		s_cache.dirty = 1;
 	/* no renderer was made: it has nothing to write over the file */
-	if (!made)
+	if (!made || !writable)
 		s_cache.dirty = 0;
 	if (s_cache.dirty && s_cache.haveRecords)
 		written = vk_cache_write(s_cache.path, pipelines, size, s_cache.records, s_cache.recordsSize,

@@ -1309,10 +1309,11 @@ lrhost_gl$(EXE_EXT): tools/lrhost.c tools/lrhost_gl.h libretro/save_api_trial.h 
 # Glitch64 run on the GL the host gives it (headless EGL in the GL lane),
 # built from the renderer's own sources, with glsm, as the core is: its LFB
 # write, and its texture uploads for desktop GL and for GLES 2
+SAVE_POLICY_TEST_SRC := $(LIBRETRO_DIR)/save_items.c
 GLITCH64_TEST_SRCS := $(VIDEODIR_GLIDE)/Glitch64/glitchmain.c $(VIDEODIR_GLIDE)/Glitch64/glitch64_combiner.c $(VIDEODIR_GLIDE)/Glitch64/glitch64_n64_combiner.c \
 	$(VIDEODIR_GLIDE)/Glitch64/geometry.c $(VIDEODIR_GLIDE)/Glitch64/glitch64_textures.c $(VIDEODIR_GLIDE)/Glitch64/glitch64_vk.c \
 	$(ROOT_DIR)/libretro/glsm/glsm.c $(LIBRETRO_COMM_DIR)/gfx/gl_capabilities.c $(LIBRETRO_COMM_DIR)/glsym/rglgen.c \
-	tools/glitch64_test_stubs.c
+	tools/glitch64_test_stubs.c $(SAVE_POLICY_TEST_SRC)
 GLITCH64_TEST_FLAGS := -D__LIBRETRO__ -DINLINE=inline -DHAVE_GLIDE64 \
 	-I$(VIDEODIR_GLIDE)/Glitch64/inc -I$(ROOT_DIR)/include -I$(ROOT_DIR)/libretro -I$(ROOT_DIR)/libretro/glsym -I$(LIBRETRO_COMM_DIR)/include \
 	-I$(CORE_DIR)/src -I$(CORE_DIR)/src/api -I$(CORE_DIR)/custom $(filter -fsanitize=% -O% -g,$(CFLAGS)) -w
@@ -1366,7 +1367,7 @@ test_glsm_state_gles$(EXE_EXT): tools/test_glsm_state.c $(GLSM_TEST_SRCS)
 		-o $@ $(filter -fsanitize=%,$(LDFLAGS)) -lEGL -lGLESv2 -lm
 
 # Rice's textures (Texture.c, OGLTexture.c), on GL and GLES 2
-RICE_TEXTURE_SRCS := $(VIDEODIR_RICE)/Texture.c $(VIDEODIR_RICE)/OGLTexture.c $(VIDEODIR_RICE)/RenderTexture.c $(VIDEODIR_RICE)/RiceVk.c
+RICE_TEXTURE_SRCS := $(VIDEODIR_RICE)/Texture.c $(VIDEODIR_RICE)/OGLTexture.c $(VIDEODIR_RICE)/RenderTexture.c $(VIDEODIR_RICE)/RiceVk.c $(SAVE_POLICY_TEST_SRC)
 test_rice_texture$(EXE_EXT): tools/test_rice_texture.c $(RICE_TEXTURE_SRCS) $(GLSM_TEST_SRCS)
 	$(CC) $(GLSM_TEST_FLAGS) -DHAVE_OPENGL -I$(VIDEODIR_RICE) $< $(RICE_TEXTURE_SRCS) $(GLSM_TEST_SRCS) \
 		$(ROOT_DIR)/libretro/glsym/glsym_gl.c -o $@ $(filter -fsanitize=%,$(LDFLAGS)) -lEGL -lGL -lm
@@ -1974,21 +1975,21 @@ test_gliden64_tximage$(EXE_EXT): tools/test_gliden64_tximage.c $(TXIMAGE_TEST_SR
 	$(CC) $(CHECK_CFLAGS) $(CHECK_SANITIZE) -I$(VIDEODIR_GLIDEN64)/src -I$(LIBRETRO_COMM_DIR)/include $^ \
 		-o $@ $(CHECK_LDFLAGS) $(CHECK_SANITIZE) -lm
 
-test_gliden64_txcache_store$(EXE_EXT): tools/test_gliden64_txcache_store.c $(TXIMAGE_TEST_SRC) \
+test_gliden64_txcache_store$(EXE_EXT): tools/test_gliden64_txcache_store.c $(TXIMAGE_TEST_SRC) $(SAVE_POLICY_TEST_SRC) \
 		$(addprefix $(VIDEODIR_GLIDEN64)/src/GLideNHQ/,TxCache.c TxUtil.c TxGz.c txpool.c) \
 		$(LIBRETRO_COMM_DIR)/rthreads/retro_eventcount.c $(LIBRETRO_COMM_DIR)/rthreads/rthreads.c
 	$(CC) $(CHECK_CFLAGS) $(CHECK_SANITIZE) -I$(VIDEODIR_GLIDEN64)/src -I$(LIBRETRO_COMM_DIR)/include \
 		$(filter-out %/TxImage.c,$(filter %.c,$^)) -o $@ $(CHECK_LDFLAGS) $(CHECK_SANITIZE) -lpthread -lm
 
 # GLideNHQ whole, through its C API
-test_gliden64_txcache$(EXE_EXT): tools/test_gliden64_txcache.c $(TXIMAGE_TEST_SRC) \
+test_gliden64_txcache$(EXE_EXT): tools/test_gliden64_txcache.c $(TXIMAGE_TEST_SRC) $(SAVE_POLICY_TEST_SRC) \
 		$(addprefix $(VIDEODIR_GLIDEN64)/src/GLideNHQ/,TxQuantize.c TxUtil.c TxCache.c TxTexCache.c TxHiResCache.c TxFilter.c TxReSample.c TxGz.c TextureFilters.c \
 		TextureFilters_2xsai.c TextureFilters_hq2x.c TextureFilters_hq4x.c TextureFilters_xbrz.c txpool.c) \
 		$(addprefix $(LIBRETRO_COMM_DIR)/,rthreads/retro_eventcount.c rthreads/rthreads.c file/retro_dirent.c)
 	$(CC) $(CHECK_CFLAGS) $(CHECK_SANITIZE) -I$(VIDEODIR_GLIDEN64)/src -I$(LIBRETRO_COMM_DIR)/include $(filter %.c,$^) \
 		-o $@ $(CHECK_LDFLAGS) $(CHECK_SANITIZE) -lpthread -lm
 
-test_gliden64_txhirescache$(EXE_EXT): tools/test_gliden64_txhirescache.c $(TXIMAGE_TEST_SRC) \
+test_gliden64_txhirescache$(EXE_EXT): tools/test_gliden64_txhirescache.c $(TXIMAGE_TEST_SRC) $(SAVE_POLICY_TEST_SRC) \
 		$(addprefix $(VIDEODIR_GLIDEN64)/src/GLideNHQ/,TxQuantize.c TxUtil.c TxCache.c TxTexCache.c TxHiResCache.c TxFilter.c TxReSample.c TxGz.c TextureFilters.c \
 		TextureFilters_2xsai.c TextureFilters_hq2x.c TextureFilters_hq4x.c TextureFilters_xbrz.c txpool.c) \
 		$(addprefix $(LIBRETRO_COMM_DIR)/,rthreads/retro_eventcount.c rthreads/rthreads.c file/retro_dirent.c)
@@ -2558,7 +2559,7 @@ test_frame_garbage$(EXE_EXT): tools/test_frame_garbage.c $(VIDEODIR_PARALLEL)/pa
 	$(CC) $(CHECK_CFLAGS) $(CHECK_SANITIZE) $(COMMAND_RING_TEST_INC) $^ -o $@ $(CHECK_LDFLAGS) $(CHECK_SANITIZE)
 
 # GLideN64's combiner key journal, from a thread (tools/test_combiner_journal.c)
-COMBINER_JOURNAL_TEST_SRC := $(VIDEODIR_GLIDEN64)/src/CombinerKeyJournal.c $(LIBRETRO_COMM_DIR)/rthreads/rthreads.c \
+COMBINER_JOURNAL_TEST_SRC := $(VIDEODIR_GLIDEN64)/src/CombinerKeyJournal.c $(LIBRETRO_COMM_DIR)/rthreads/rthreads.c $(SAVE_POLICY_TEST_SRC) \
 	$(LIBRETRO_COMM_DIR)/file/retro_dirent.c \
 	$(LIBRETRO_COMM_DIR)/rthreads/retro_eventcount.c $(LIBRETRO_COMM_DIR)/streams/file_stream.c \
 	$(LIBRETRO_COMM_DIR)/vfs/vfs_implementation.c $(LIBRETRO_COMM_DIR)/string/stdstring.c \
@@ -2783,14 +2784,14 @@ test_gliden64_framebuffer$(EXE_EXT): tools/test_gliden64_framebuffer.c $(VIDEODI
 
 test_gliden64_vk_context$(EXE_EXT): tools/test_gliden64_vk_context.c $(VIDEODIR_GLIDEN64)/src/Graphics/VulkanContext/vk_ContextImpl.c \
 		$(VIDEODIR_GLIDEN64)/src/Graphics/CombinerStages.c $(VIDEODIR_GLIDEN64)/src/Graphics/CombinerStages.h \
-		$(VIDEODIR_GLIDEN64)/src/Graphics/VulkanContext/vk_cache.h
+		$(VIDEODIR_GLIDEN64)/src/Graphics/VulkanContext/vk_cache.h $(SAVE_POLICY_TEST_SRC)
 	$(CC) -std=c89 -D_DEFAULT_SOURCE -Werror=implicit-function-declaration $(CHECK_CFLAGS) $(CHECK_SANITIZE) -D__LIBRETRO__ \
 		-I$(VIDEODIR_GLIDEN64)/src -I$(VIDEODIR_GLIDEN64)/src/Graphics -I$(VIDEODIR_GLIDEN64)/src/Graphics/VulkanContext \
 		-isystem $(ROOT_DIR)/libretro -isystem $(ROOT_DIR)/libretro/glsym -isystem $(LIBRETRO_COMM_DIR)/include \
 		-isystem mupen64plus-core/src -isystem mupen64plus-core/src/api -isystem $(VIDEODIR_PARALLEL)/parallel-rdp/vulkan-headers/include \
 		-isystem $(VIDEODIR_PARALLEL)/parallel-rdp/parallel-rdp \
 		tools/test_gliden64_vk_context.c $(VIDEODIR_GLIDEN64)/src/Graphics/VulkanContext/vk_ContextImpl.c \
-		$(VIDEODIR_GLIDEN64)/src/Graphics/CombinerStages.c $(LIBRETRO_COMM_DIR)/compat/compat_strl.c -o $@ $(CHECK_LDFLAGS) $(CHECK_SANITIZE)
+		$(VIDEODIR_GLIDEN64)/src/Graphics/CombinerStages.c $(LIBRETRO_COMM_DIR)/compat/compat_strl.c $(SAVE_POLICY_TEST_SRC) -o $@ $(CHECK_LDFLAGS) $(CHECK_SANITIZE)
 
 test_gliden64_drawer$(EXE_EXT): tools/test_gliden64_drawer.c $(VIDEODIR_GLIDEN64)/src/GraphicsDrawer.c \
 		$(VIDEODIR_GLIDEN64)/src/GraphicsDrawer.h $(VIDEODIR_GLIDEN64)/src/gli_drawer.h

@@ -92,9 +92,15 @@ static void Config_WriteConfig(const char *filename)
    FILE *f;
    int i;
    config.version = CONFIG_VERSION;
+   if (!n64_save_can_persist())
+      return;
    f = (FILE*)fopen(filename, "w");
-   if (!f && log_cb)
-      log_cb(RETRO_LOG_ERROR, "Could Not Open %s for writing\n", filename);
+   if (!f)
+   {
+      if (log_cb)
+         log_cb(RETRO_LOG_ERROR, "Could Not Open %s for writing\n", filename);
+      return;
+   }
 
    for(i = 0; i < configOptionsSize; i++)
    {

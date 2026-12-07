@@ -12,6 +12,7 @@
 extern "C" {
 #endif
 const char *retro_get_system_directory(void);
+bool n64_save_can_persist(void);
 #ifdef __cplusplus
 }
 #endif
@@ -27,7 +28,8 @@ static INLINE void combiner_key_shared(char *path, char *folder, size_t size,
 
    fill_pathname_join(folder, system ? system : "", "ParallelN64", size);
    fill_pathname_join(folder, folder, "shaders", size);
-   path_mkdir(folder);
+   if (n64_save_can_persist())
+      path_mkdir(folder);
    snprintf(name, sizeof(name), "%s.keys", plugin);
    fill_pathname_join(path, folder, name, size);
    snprintf(game, 17, "%08x%08x",

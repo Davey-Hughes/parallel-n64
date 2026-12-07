@@ -46,6 +46,7 @@
 #else
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <unistd.h>
 #endif
 #include <sys/stat.h>
 #include <stdio.h>
@@ -292,6 +293,15 @@ static const char *vfs_real(const char *path)
     return strncmp(path, LRHOST_SAF, sizeof(LRHOST_SAF) - 1) ? path : path + sizeof(LRHOST_SAF) - 1;
 }
 static const char *vfs_get_path(struct retro_vfs_file_handle *h) { return h->path; }
+static void vfs_check_write(const char *path)
+{
+    if (getenv("LRHOST_REFUSE_VFS_WRITES"))
+    {
+        fprintf(stderr, "unexpected VFS write: %s\n", path);
+        exit(1);
+    }
+}
+
 static struct retro_vfs_file_handle *vfs_open(const char *path, unsigned mode, unsigned hints)
 {
     const char *m = mode == RETRO_VFS_FILE_ACCESS_READ ? "rb"
@@ -300,11 +310,8 @@ static struct retro_vfs_file_handle *vfs_open(const char *path, unsigned mode, u
     struct retro_vfs_file_handle *h;
     FILE *f;
     (void)hints;
-    if ((mode & RETRO_VFS_FILE_ACCESS_WRITE) && getenv("LRHOST_REFUSE_VFS_WRITES"))
-    {
-        fprintf(stderr, "unexpected VFS write: %s\n", path);
-        exit(1);
-    }
+    if (mode & RETRO_VFS_FILE_ACCESS_WRITE)
+        vfs_check_write(path);
     f = path ? fopen(vfs_real(path), m) : NULL;
     if (!f) return NULL;
     h = (struct retro_vfs_file_handle*)calloc(1, sizeof(*h));
@@ -327,8 +334,16 @@ static int64_t vfs_size(struct retro_vfs_file_handle *h)
 static int64_t vfs_read(struct retro_vfs_file_handle *h, void *s, uint64_t len) { return (int64_t)fread(s, 1, (size_t)len, h->f); }
 static int64_t vfs_write(struct retro_vfs_file_handle *h, const void *s, uint64_t len) { return (int64_t)fwrite(s, 1, (size_t)len, h->f); }
 static int vfs_flush(struct retro_vfs_file_handle *h) { return fflush(h->f) ? -1 : 0; }
-static int vfs_remove(const char *path) { return remove(vfs_real(path)) ? -1 : 0; }
-static int vfs_rename(const char *a, const char *b) { return rename(vfs_real(a), vfs_real(b)) ? -1 : 0; }
+static int vfs_remove(const char *path)
+{
+    vfs_check_write(path);
+    return remove(vfs_real(path)) ? -1 : 0;
+}
+static int vfs_rename(const char *a, const char *b)
+{
+    vfs_check_write(a);
+    return rename(vfs_real(a), vfs_real(b)) ? -1 : 0;
+}
 static int64_t vfs_truncate(struct retro_vfs_file_handle *h, int64_t len)
 {
 #ifndef _WIN32
@@ -348,6 +363,7 @@ static int vfs_stat(const char *path, int32_t *size)
 static int vfs_mkdir(const char *dir)
 {
     struct stat st;
+    vfs_check_write(dir);
     if (!VFS_MKDIR(vfs_real(dir))) return 0;
     return (!stat(vfs_real(dir), &st) && S_ISDIR(st.st_mode)) ? -2 : -1;
 }

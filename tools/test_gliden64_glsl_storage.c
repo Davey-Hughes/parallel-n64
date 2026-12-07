@@ -282,6 +282,9 @@ static void set_file(const char *_path, const void *_data, size_t _size)
 }
 
 static char s_mkdirAsked[1100];
+static bool cache_writable = true;
+bool n64_save_can_persist(void) { return cache_writable; }
+bool path_is_directory(const char *_dir) { (void)_dir; return s_mkdirOk != 0; }
 bool path_mkdir(const char *_dir) { strcpy(s_mkdirAsked, _dir); return s_mkdirOk != 0; }
 size_t fill_pathname_join(char *_out, const char *_dir, const char *_name, size_t _size)
 {
@@ -1845,6 +1848,33 @@ static void closes(void)
 	drop_files();
 }
 
+static void read_only(void)
+{
+	char buf[512];
+	size_t len = header(buf);
+	len += key_record(buf + len, 0x2ULL);
+	buf[len++] = '?';
+
+	drop_files();
+	cache_writable = false;
+	s_mkdirAsked[0] = '\0';
+	load(true);
+	CHECK(gli_glsl_open_journal() == NULL);
+	close_storage(true);
+	CHECK(!s_mkdirAsked[0] && s_writes == 0 && s_rwOpens == 0 && s_deletes == 0);
+
+	set_file(CACHE, buf, len);
+	load(true);
+	CHECK(s_compiledCount == 1);
+	CHECK(gli_glsl_open_journal() == NULL);
+	close_storage(true);
+	CHECK(file_is(CACHE, buf, len));
+	CHECK(!s_mkdirAsked[0] && s_writes == 0 && s_rwOpens == 0 && s_deletes == 0);
+	reset_combiners();
+	drop_files();
+	cache_writable = true;
+}
+
 int main(void)
 {
 	s_ctxOps.isCombinerProgramBuilderObsolete = ctx_obsolete;
@@ -1859,6 +1889,7 @@ int main(void)
 	games();
 	room();
 	closes();
+	read_only();
 	if (fails) {
 		printf("test_gliden64_glsl_storage: %d failures\n", fails);
 		return 1;

@@ -114,6 +114,8 @@ static size_t put_str(char *_path, size_t _len, size_t _size, const char *_s, si
 
 /* the shaders folder, made, or the cache folder where it cannot be,
  * into @_path of @_size; its length */
+extern bool n64_save_can_persist(void);
+
 static size_t storage_folder(char *_path, size_t _size)
 {
 	static const char folderName[] = "/" SHADER_STORAGE_FOLDER_NAME;
@@ -124,7 +126,7 @@ static size_t storage_folder(char *_path, size_t _size)
 	len = put_str(_path, 0, _size, folder, strlen(folder));
 	/* the folder made, or the files beside it, written over */
 	put_str(_path, len, _size, folderName, sizeof(folderName) - 1);
-	if (path_mkdir(_path))
+	if (n64_save_can_persist() ? path_mkdir(_path) : path_is_directory(_path))
 		len = put_str(_path, len, _size, folderName, sizeof(folderName) - 1);
 	return len;
 }
@@ -684,8 +686,9 @@ bool gli_glsl_load_storage(const gli_gl_info *_info, struct gli_gl_cache1 *_useP
 		gli_cprog **programs;
 		storage_folder(folder, sizeof(folder));
 		old_games(folder, _info, _useProgram, _combiners, &old, &oldCount);
-		programs = sorted_programs(_combiners, &count);
-		if ((programs != NULL || _combiners->count == 0) && rewrite(programs, count))
+		programs = n64_save_can_persist() ? sorted_programs(_combiners, &count) : NULL;
+		if (n64_save_can_persist() &&
+				(programs != NULL || _combiners->count == 0) && rewrite(programs, count))
 			for (i = 0; i < oldCount; ++i) {
 				char path[PLUGIN_PATH_SIZE];
 				fill_pathname_join_special(path, folder, old[i], sizeof(path));
@@ -695,7 +698,7 @@ bool gli_glsl_load_storage(const gli_gl_info *_info, struct gli_gl_cache1 *_useP
 		for (i = 0; i < oldCount; ++i)
 			free(old[i]);
 		free(old);
-	} else if (!s_store.again) {
+	} else if (!s_store.again && n64_save_can_persist()) {
 		/* cut short by a crash past its last whole record */
 		if ((int64_t)end < size && (f = filestream_open(s_store.path,
 				RETRO_VFS_FILE_ACCESS_READ_WRITE | RETRO_VFS_FILE_ACCESS_UPDATE_EXISTING,
@@ -710,7 +713,8 @@ bool gli_glsl_load_storage(const gli_gl_info *_info, struct gli_gl_cache1 *_useP
 
 struct combiner_journal *gli_glsl_open_journal(void)
 {
-	return s_store.path[0] != '\0' ? combiner_journal_append(s_store.path) : NULL;
+	return n64_save_can_persist() && s_store.path[0] != '\0'
+		? combiner_journal_append(s_store.path) : NULL;
 }
 
 bool gli_glsl_close_storage(const gli_combiner_table *_combiners, struct combiner_journal *_journal)
@@ -725,7 +729,7 @@ bool gli_glsl_close_storage(const gli_combiner_table *_combiners, struct combine
 	const bool binaries = gli_ctx.shaderProgramBinary && glGetString(GL_RENDERER) != NULL &&
 		!gli_ctx.ops->isCombinerProgramBuilderObsolete(gli_ctx.impl);
 
-	if (s_store.path[0] == '\0' || (whole && !s_store.again &&
+	if (!n64_save_can_persist() || s_store.path[0] == '\0' || (whole && !s_store.again &&
 			(!binaries || _combiners->count == s_store.programCount))) {
 		/* nothing to add: every key is in the file, and every program
 		 * worth storing */

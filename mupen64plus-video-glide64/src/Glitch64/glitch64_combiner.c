@@ -795,7 +795,8 @@ static void combiner_cache_load(void)
             *(const uint32_t*)(gfx_info.HEADER + 0x14));
       fill_pathname_join(cache_folder, system ? system : "", "ParallelN64", sizeof(cache_folder));
       fill_pathname_join(cache_folder, cache_folder, "shaders", sizeof(cache_folder));
-      path_mkdir(cache_folder);
+      if (n64_save_can_persist())
+         path_mkdir(cache_folder);
       fill_pathname_join(cache_path, cache_folder, SHADER_CACHE_NAME, sizeof(cache_path));
    }
 
@@ -864,7 +865,7 @@ static void combiner_cache_load(void)
 
 static void combiner_cache_save(void)
 {
-   if (cache_arena && (cache_dirty || cache_migrating))
+   if (n64_save_can_persist() && cache_arena && (cache_dirty || cache_migrating))
    {
       RFILE *f = filestream_open(cache_path, RETRO_VFS_FILE_ACCESS_WRITE,
             RETRO_VFS_FILE_ACCESS_HINT_NONE);

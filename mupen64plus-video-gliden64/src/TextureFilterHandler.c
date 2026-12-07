@@ -41,6 +41,8 @@ static const u32 textureEnhancements[] = {
 	BRZ6X_ENHANCEMENT  /* "6XBRZ" */
 };
 
+extern bool n64_save_can_persist(void);
+
 static u32 _getConfigOptions(void)
 {
 	u32 options = textureFilters[config.textureFilter.txFilterMode] | textureEnhancements[config.textureFilter.txEnhancementMode];
@@ -54,7 +56,7 @@ static u32 _getConfigOptions(void)
 		options |= (DUMP_TEXCACHE | DUMP_HIRESTEXCACHE);
 	if (config.textureFilter.txHiresFullAlphaChannel)
 		options |= LET_TEXARTISTS_FLY;
-	if (config.textureFilter.txDump)
+	if (config.textureFilter.txDump && n64_save_can_persist())
 		options |= DUMP_TEX;
 	if (config.textureFilter.txDeposterize)
 		options |= DEPOSTERIZE;

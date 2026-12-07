@@ -34,6 +34,12 @@
 #include "rdp_pipeline_files.h"
 #include "pipeline_record_list.h"
 
+static bool cache_writable = true;
+bool n64_save_can_persist(void)
+{
+	return cache_writable;
+}
+
 const uint8_t *test_get_mapped_ptr(RFILE *stream, int64_t *len);
 void *test_malloc(size_t n);
 #define filestream_get_mapped_ptr test_get_mapped_ptr
@@ -116,6 +122,12 @@ static void test_path(void)
 
 	in_dir(old, sizeof(old), "a.bin", NULL);
 	filestream_write_file(old, "old", 3);
+	cache_writable = false;
+	CHECK(rdp_pipeline_file_path(dir, s, sizeof(s), "a.bin"), "read-only path");
+	CHECK(!strcmp(s, old) && filestream_exists(old), "no migration in read-only mode");
+	in_dir(want, sizeof(want), "ParallelN64", NULL);
+	CHECK(!path_is_directory(want), "read-only mode does not create the cache directory");
+	cache_writable = true;
 	CHECK(rdp_pipeline_file_path(dir, s, sizeof(s), "a.bin"), "a path");
 	in_dir(want, sizeof(want), "ParallelN64", "a.bin");
 	CHECK(!strcmp(s, want), "in <system>/ParallelN64");
