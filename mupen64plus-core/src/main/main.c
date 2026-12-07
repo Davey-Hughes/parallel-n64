@@ -754,9 +754,9 @@ void main_change_gb_cart(int control_id)
     struct gb_cart* gb_cart = &g_dev.gb_carts[control_id];
     struct gb_cart_data* data = &l_gb_carts_data[control_id];
 
-    /* reset gb_cart_data */
-    memset(data, 0, sizeof(*data));
     data->control_id = control_id;
+    release_gb_ram(data);
+    release_gb_rom(data);
 
     init_gb_cart(gb_cart,
             data, init_gb_rom, release_gb_rom,

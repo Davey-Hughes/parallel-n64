@@ -99,8 +99,7 @@ file_status_t write_to_file(const char *filename, const void *data, size_t size)
         return file_write_error;
     }
 
-    filestream_close(f);
-    return file_ok;
+    return filestream_close(f) == 0 ? file_ok : file_write_error;
 }
 
 
@@ -135,8 +134,7 @@ file_status_t write_chunk_to_file(const char *filename, const void *data, size_t
         return file_write_error;
     }
 
-    filestream_close(f);
-    return file_ok;
+    return filestream_close(f) == 0 ? file_ok : file_write_error;
 }
 
 

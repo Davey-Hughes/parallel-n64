@@ -2857,11 +2857,27 @@ endif
 CORE_CHECKS += test_frame_reentry$(EXE_EXT)
 CORE_CHECKS += test_patch_manager$(EXE_EXT)
 CORE_CHECKS += test_save_items$(EXE_EXT)
+CORE_CHECKS += test_save_storage$(EXE_EXT)
 
 test_save_items$(EXE_EXT): tools/test_save_items.c libretro/save_items.c \
 		libretro/save_items.h libretro/save_api_trial.h libretro/libretro_memory.h \
 		libretro-common/include/libretro.h
 	$(CC) -std=c89 $(CHECK_CFLAGS) $(CHECK_SANITIZE) -Ilibretro -Ilibretro-common/include \
+		$(filter %.c,$^) -o $@ $(CHECK_LDFLAGS) $(CHECK_SANITIZE)
+
+ifeq ($(EXE_EXT),.exe)
+# Drop unused main.c entry points before the MinGW linker resolves them.
+test_save_storage$(EXE_EXT): CHECK_CFLAGS += -flto -fwhole-program
+endif
+test_save_storage$(EXE_EXT): tools/test_save_storage.c libretro/save_items.c \
+		$(CORE_DIR)/src/backends/file_storage.c $(CORE_DIR)/src/main/main.c \
+		$(CORE_DIR)/src/main/util.c $(TEST_GB_CART_SRCS) \
+		$(CORE_DEVICE_DIR)/controllers/paks/transferpak.c \
+		$(CORE_DIR)/src/backends/file_storage.h $(CORE_DIR)/src/main/util.h \
+		libretro/save_items.h libretro/save_api_trial.h
+	$(CC) $(CHECK_CFLAGS) $(CHECK_SANITIZE) -Ilibretro -Ilibretro-common/include \
+		-I$(CORE_DIR)/src -I$(CORE_DIR)/src/api -I$(CORE_DIR)/custom \
+		-I$(CORE_DIR)/subprojects/md5 \
 		$(filter %.c,$^) -o $@ $(CHECK_LDFLAGS) $(CHECK_SANITIZE)
 
 check-core: $(CORE_CHECKS)

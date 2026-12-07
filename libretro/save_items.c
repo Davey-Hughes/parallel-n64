@@ -23,6 +23,13 @@ struct n64_save_file
    unsigned peers;
 };
 
+struct n64_save_retired
+{
+   struct n64_save_activity activity;
+   /* Remaining writers of a path in the frontend's previous registration. */
+   unsigned peers;
+};
+
 static retro_environment_t save_env;
 static unsigned save_instance;
 static uint64_t save_kinds;
@@ -31,7 +38,7 @@ static struct retro_save_segment srm_segments[7];
 static struct retro_save_item srm_item;
 static struct n64_save_file save_files[N64_SAVE_SLOT_COUNT];
 static struct n64_save_activity activity[N64_SAVE_SLOT_COUNT];
-static struct n64_save_activity retired[N64_SAVE_SLOT_COUNT];
+static struct n64_save_retired retired[N64_SAVE_SLOT_COUNT];
 static unsigned retired_mask;
 static unsigned registered_mask;
 static unsigned registered_slots[N64_SAVE_SLOT_COUNT];
@@ -119,7 +126,7 @@ static const struct n64_save_activity *n64_save_registered_activity(unsigned ite
    if (item >= registered_count)
       return NULL;
    slot = registered_slots[item];
-   return (retired_mask & N64_SAVE_SLOT_BIT(slot)) ? &retired[slot] : &activity[slot];
+   return (retired_mask & N64_SAVE_SLOT_BIT(slot)) ? &retired[slot].activity : &activity[slot];
 }
 
 static uint64_t RETRO_CALLCONV n64_save_get_generation(unsigned item)
@@ -248,11 +255,15 @@ void n64_save_remove_file(unsigned slot)
       return;
    if ((registered_mask & bit) && !(retired_mask & bit))
    {
-      retired[slot] = activity[slot];
+      retired[slot].activity = activity[slot];
+      retired[slot].peers = save_files[slot].peers;
       retired_mask |= bit;
    }
    for (i = N64_SAVE_DD; i < N64_SAVE_SLOT_COUNT; i++)
+   {
       save_files[i].peers &= ~bit;
+      retired[i].peers &= ~bit;
+   }
    memset(&save_files[slot], 0, sizeof(save_files[slot]));
    memset(&activity[slot], 0, sizeof(activity[slot]));
    devices_changed = true;
@@ -281,12 +292,16 @@ void n64_save_add_file(unsigned slot, unsigned root, const char *path,
       file->peers |= N64_SAVE_SLOT_BIT(i);
       activity[slot] = activity[i];
    }
+   for (i = N64_SAVE_DD; retired_mask && i < N64_SAVE_SLOT_COUNT; i++)
+      if ((retired_mask & N64_SAVE_SLOT_BIT(i)) && (retired[i].peers & file->peers))
+         retired[i].peers |= N64_SAVE_SLOT_BIT(slot);
    devices_changed = true;
 }
 
 static void n64_save_mark_write(unsigned slot, bool writing)
 {
    struct n64_save_activity *entry = &activity[slot];
+   unsigned bit = N64_SAVE_SLOT_BIT(slot);
    unsigned peers;
    unsigned i;
 
@@ -295,10 +310,16 @@ static void n64_save_mark_write(unsigned slot, bool writing)
    entry->generation = ++save_generation;
    entry->last_write = save_vi_count;
    entry->writing = writing;
-   peers = save_files[slot].peers & ~N64_SAVE_SLOT_BIT(slot);
-   for (i = N64_SAVE_TPAK1; peers && i < N64_SAVE_SLOT_COUNT; i++)
-      if (peers & N64_SAVE_SLOT_BIT(i))
-         activity[i] = *entry;
+   peers = save_files[slot].peers & ~bit;
+   if (slot != N64_SAVE_SRM)
+      for (i = N64_SAVE_DD; (peers || retired_mask) && i < N64_SAVE_SLOT_COUNT; i++)
+      {
+         unsigned peer = N64_SAVE_SLOT_BIT(i);
+         if (peers & peer)
+            activity[i] = *entry;
+         if ((retired_mask & peer) && (retired[i].peers & bit))
+            retired[i].activity = *entry;
+      }
 }
 
 void n64_save_note_write(unsigned slot)

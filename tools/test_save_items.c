@@ -259,12 +259,29 @@ static void test_device_paths_and_generations(void)
    n64_save_end_frame(60);
    CHECK(can_snapshot(2));
 
-   n64_save_note_write(2);
-   CHECK(!can_snapshot(2));
-   n64_save_remove_file(5);
+   before = generation(2);
    n64_save_remove_file(2);
-   n64_save_add_file(5, RETRO_SAVE_ROOT_SAVE_DIR, "/saves/other.port4.sav", 0);
+   n64_save_begin_file_write(5);
+   during = generation(2);
+   CHECK(during != before);
    CHECK(!can_snapshot(2));
+   n64_save_end_file_write(5);
+   CHECK(generation(2) != during);
+   CHECK(!can_snapshot(2));
+
+   n64_save_add_file(2, RETRO_SAVE_ROOT_ABSOLUTE, "/user/picked.sav", 0);
+   n64_save_remove_file(5);
+   before = generation(2);
+   n64_save_note_write(2);
+   CHECK(generation(2) != before);
+   n64_save_remove_file(2);
+
+   n64_save_add_file(5, RETRO_SAVE_ROOT_SAVE_DIR, "/saves/other.port4.sav", 0);
+   before = generation(2);
+   n64_save_note_write(5);
+   CHECK(generation(2) == before);
+   CHECK(!can_snapshot(2));
+   n64_save_add_file(5, RETRO_SAVE_ROOT_SAVE_DIR, "/saves/other.port4.sav", 0);
    expected_files = replaced;
    n64_save_register();
    CHECK(can_snapshot(4));

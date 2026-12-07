@@ -104,15 +104,12 @@ static void file_storage_save(void* storage, size_t start, size_t size)
     if (fstorage->save_slot)
         n64_save_begin_file_write(fstorage->save_slot);
 
-    /* On first save access ignore start/size and write full storage content,
-     * otherwise write only updated chunk */
-    if (fstorage->first_access) {
-        fstorage->first_access = 0;
+    /* A failed write leaves ranges outside the next chunk unsaved. */
+    if (fstorage->first_access)
         err = write_to_file(fstorage->filename, fstorage->data, fstorage->size);
-    }
-    else {
+    else
         err = write_chunk_to_file(fstorage->filename, fstorage->data + start, size, start);
-    }
+    fstorage->first_access = err != file_ok;
     if (fstorage->save_slot)
         n64_save_end_file_write(fstorage->save_slot);
 
