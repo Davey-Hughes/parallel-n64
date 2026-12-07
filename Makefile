@@ -2819,6 +2819,13 @@ endif
 
 CORE_CHECKS += test_frame_reentry$(EXE_EXT)
 CORE_CHECKS += test_patch_manager$(EXE_EXT)
+CORE_CHECKS += test_save_items$(EXE_EXT)
+
+test_save_items$(EXE_EXT): tools/test_save_items.c libretro/save_items.c \
+		libretro/save_items.h libretro/save_api_trial.h libretro/libretro_memory.h \
+		libretro-common/include/libretro.h
+	$(CC) -std=c89 $(CHECK_CFLAGS) $(CHECK_SANITIZE) -Ilibretro -Ilibretro-common/include \
+		$(filter %.c,$^) -o $@ $(CHECK_LDFLAGS) $(CHECK_SANITIZE)
 
 check-core: $(CORE_CHECKS)
 	@set -e; for t in $(CORE_CHECKS); do echo "== $$t"; ./$$t; done

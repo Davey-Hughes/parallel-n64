@@ -47,6 +47,7 @@ bool glsm_ctl(enum glsm_state_ctl state, void *data) { return false; }
 #include "device/pif/cic.h"
 #include "main/rom.h"
 #include "libretro_memory.h"
+#include "save_items.h"
 #include "libretro_core_options.h"
 #include "patch_manager/patch_manager.h"
 
@@ -2152,6 +2153,10 @@ void retro_deinit(void)
 
    set_transfer_pak_path(&retro_transferpak_rom_path, NULL);
    set_transfer_pak_path(&retro_transferpak_ram_path, NULL);
+   free(retro_dd_path_img);
+   retro_dd_path_img = NULL;
+   free(retro_dd_path_rom);
+   retro_dd_path_rom = NULL;
 
    deinit_audio_libretro();
 
@@ -2183,6 +2188,7 @@ void retro_deinit(void)
 
    CoreOptionCategoriesSupported = 0;
    CoreOptionUpdateDisplayCbSupported = 0;
+   n64_save_end();
 }
 
 
@@ -3991,7 +3997,8 @@ done:
    return ret;
 }
 
-bool retro_load_game(const struct retro_game_info *game)
+static bool retro_load_content(const struct retro_game_info *game,
+      unsigned save_content_index)
 {
 #ifdef HAVE_GLIDEN64
    bool tried_vulkan = false;
@@ -4006,6 +4013,12 @@ bool retro_load_game(const struct retro_game_info *game)
    bool gln64_tried_vulkan = false;
 #endif
    format_saved_memory();
+   g_dd_disk = NULL;
+   free(retro_dd_path_img);
+   retro_dd_path_img = NULL;
+   free(retro_dd_path_rom);
+   retro_dd_path_rom = NULL;
+   n64_save_begin(environ_cb, save_content_index, &saved_memory);
 
    if (!transfer_pak_from_subsystem)
       find_transfer_pak_sidecars(game ? game->path : NULL);
@@ -4126,9 +4139,9 @@ bool retro_load_game(const struct retro_game_info *game)
             msg.msg    = "parallel-n64: the video driver refused both OpenGL and Vulkan for this renderer.";
             msg.frames = 360;
             environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &msg);
-            if (log_cb)
-               log_cb(RETRO_LOG_ERROR, "%s\n", msg.msg);
-            return false;
+             if (log_cb)
+                log_cb(RETRO_LOG_ERROR, "%s\n", msg.msg);
+             goto load_fail;
          }
       }
    }
@@ -4176,7 +4189,7 @@ bool retro_load_game(const struct retro_game_info *game)
       uint8_t* rom      = NULL;
       size_t   rom_size = 0;
 
-      if (game->data)
+       if (game && game->data)
       {
          int st = aleck64_load_archive((const uint8_t*)game->data, game->size,
                NULL, &rom, &rom_size);
@@ -4186,16 +4199,16 @@ bool retro_load_game(const struct retro_game_info *game)
             rom_size = game->size;
          }
       }
-      else if (game->path)
+       else if (game && game->path)
          load_content_path(game->path, &rom, &rom_size);
 
       if (!rom || rom_size < 4 || rom_size > 0xFFFFFFFFu)
       {
          if (log_cb)
             log_cb(RETRO_LOG_ERROR, "Failed to load content: %s\n",
-                  game->path ? game->path : "(in memory)");
-         free(rom);
-         return false;
+                   game && game->path ? game->path : "(in memory)");
+          free(rom);
+          goto load_fail;
       }
 
       /* an archive member can be a 64DD disk as easily as a cartridge */
@@ -4229,7 +4242,7 @@ bool retro_load_game(const struct retro_game_info *game)
    emu_step_load_data();
 
    if (mupencorestop)
-      return false;
+       goto load_fail;
 
    /* The loaded game's patches, as options of its own */
    patch_manager_set_game(patch_manager_find(tohl(ROM_HEADER.CRC1),
@@ -4250,8 +4263,21 @@ bool retro_load_game(const struct retro_game_info *game)
    }
 #endif
    first_context_reset = true;
+   n64_save_register();
 
    return true;
+
+load_fail:
+   free(disk_data);
+   disk_data = NULL;
+   disk_size = 0;
+   n64_save_end();
+   return false;
+}
+
+bool retro_load_game(const struct retro_game_info *game)
+{
+   return retro_load_content(game, 0);
 }
 
 bool retro_load_game_special(unsigned game_type, const struct retro_game_info *info, size_t num_info)
@@ -4259,26 +4285,29 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info *i
    if (game_type == SUBSYSTEM_TRANSFER_PAK)
    {
       bool ok;
-      if (num_info < 3 || !info[1].path || !info[2].data)
+       if (!info || num_info < 3 || !info[1].path || !info[2].data)
          return false;
       set_transfer_pak_path(&retro_transferpak_ram_path, info[0].path);
       set_transfer_pak_path(&retro_transferpak_rom_path, info[1].path);
       transfer_pak_from_subsystem = true;
-      ok = retro_load_game(&info[2]);
+       ok = retro_load_content(&info[2], 2);
       transfer_pak_from_subsystem = false;
       return ok;
    }
 
    if (game_type == SUBSYSTEM_CART_DISK)
    {
-      if (!info[1].data || info[1].size == 0)
-         return false;
-      
-      disk_size = info[1].size;
-      disk_data = malloc(disk_size);
-      memcpy(disk_data, info[1].data, disk_size);
+       if (!info || num_info < 2 || !info[1].data || info[1].size == 0
+             || info[1].size > UINT32_MAX)
+          return false;
 
-      return retro_load_game(&info[0]);
+       disk_data = malloc(info[1].size);
+       if (!disk_data)
+          return false;
+       disk_size = (uint32_t)info[1].size;
+       memcpy(disk_data, info[1].data, disk_size);
+
+       return retro_load_content(&info[0], 0);
    }
  
    return false;
@@ -4328,6 +4357,7 @@ void retro_unload_game(void)
     vr_pose_valid     = false;
     vr_aim_valid      = false;
 #endif
+    n64_save_end();
 }
 
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
