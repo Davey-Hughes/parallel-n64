@@ -102,6 +102,10 @@
 #include <mupen64plus-next_common.h>
 #include "device/r4300/r4300.h"
 
+#ifdef PARALLEL_N64_SAVE_TEST
+#include <save_trial.h>
+#endif
+
 #ifdef DBG
 #include "debugger/dbg_debugger.h"
 #endif
@@ -281,6 +285,9 @@ void new_vi(void)
     gs_apply_cheats(&g_cheat_ctx);
 
     main_check_inputs();
+#ifdef PARALLEL_N64_SAVE_TEST
+    save_trial_step();
+#endif
     n64_save_end_frame(g_dev.vi.expected_refresh_rate);
     retro_return(false);
 }
@@ -848,6 +855,9 @@ m64p_error main_run(void)
     }
 
     l_game_plugins_closed = false;
+#ifdef PARALLEL_N64_SAVE_TEST
+    save_trial_reset();
+#endif
     emumode = r4300_emumode;
     randomize_interrupt = 0; // We don't want this right now
     no_compiled_jump = 0;

@@ -127,6 +127,18 @@ struct retro_core_option_v2_category option_cats_us[] = {
 };
 
 struct retro_core_option_v2_definition option_defs_us[] = {
+#ifdef PARALLEL_N64_SAVE_TEST
+    {
+        CORE_NAME "-save-test",
+        "Save API Trial",
+        NULL,
+        "Write a test pattern through the active save devices.",
+        NULL,
+        "system",
+        { { "disabled", NULL }, { "enabled", NULL }, { NULL, NULL } },
+        "disabled"
+    },
+#endif
     {
         CORE_NAME "-gfxplugin",
         "RDP Plugin",

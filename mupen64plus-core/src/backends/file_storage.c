@@ -113,6 +113,12 @@ static void file_storage_save(void* storage, size_t start, size_t size)
     if (fstorage->save_slot)
         n64_save_end_file_write(fstorage->save_slot);
 
+#ifdef PARALLEL_N64_SAVE_TEST
+    if (fstorage->save_slot && log_cb)
+        log_cb(RETRO_LOG_INFO, "[save trial] file write %s: %s\n",
+            err == file_ok ? "completed" : "failed", fstorage->filename);
+#endif
+
     switch(err)
     {
     case file_open_error:
