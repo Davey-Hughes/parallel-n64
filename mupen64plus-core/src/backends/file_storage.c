@@ -30,6 +30,7 @@
 #include "main/util.h"
 
 #include <libretro_private.h>
+#include <save_items.h>
 
 int open_file_storage(struct file_storage* fstorage, size_t size, const char* filename)
 {
@@ -37,6 +38,7 @@ int open_file_storage(struct file_storage* fstorage, size_t size, const char* fi
     fstorage->filename = filename;
     fstorage->size = size;
     fstorage->first_access = 1;
+    fstorage->save_slot = 0;
 
     /* allocate memory for holding data */
     fstorage->data = malloc(fstorage->size);
@@ -53,6 +55,7 @@ int open_rom_file_storage(struct file_storage* fstorage, const char* filename)
     fstorage->size = 0;
     fstorage->filename = NULL;
     fstorage->first_access = 1;
+    fstorage->save_slot = 0;
 
     file_status_t err = load_file(filename, (void**)&fstorage->data, &fstorage->size);
 
@@ -98,6 +101,9 @@ static void file_storage_save(void* storage, size_t start, size_t size)
 
     file_status_t err;
 
+    if (fstorage->save_slot)
+        n64_save_begin_file_write(fstorage->save_slot);
+
     /* On first save access ignore start/size and write full storage content,
      * otherwise write only updated chunk */
     if (fstorage->first_access) {
@@ -107,6 +113,8 @@ static void file_storage_save(void* storage, size_t start, size_t size)
     else {
         err = write_chunk_to_file(fstorage->filename, fstorage->data + start, size, start);
     }
+    if (fstorage->save_slot)
+        n64_save_end_file_write(fstorage->save_slot);
 
     switch(err)
     {
@@ -146,6 +154,21 @@ const struct storage_backend_interface g_ifile_storage_ro =
     file_storage_data,
     file_storage_size,
     dummy_save
+};
+
+static void save_ram_changed(void* storage, size_t start, size_t size)
+{
+    (void)storage;
+    (void)start;
+    (void)size;
+    n64_save_note_write(N64_SAVE_SRM);
+}
+
+const struct storage_backend_interface g_ifile_storage_save_ram =
+{
+    file_storage_data,
+    file_storage_size,
+    save_ram_changed
 };
 
 const struct storage_backend_interface g_isubfile_storage =

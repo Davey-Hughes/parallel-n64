@@ -1522,7 +1522,9 @@ check-dd-memory: $(TARGET) lrhost$(EXE_EXT) dd_ipl_hle_test$(EXE_EXT)
 		test ! -e "$$staged"; \
 		cmp "$$dir/expected.ndd" "$$staged.disk_save"; \
 		./dd_ipl_hle_test$(EXE_EXT) check "$$dir/ram.bin" 43; \
-	done
+	done; \
+	LRHOST_REFUSE_VFS_WRITES=1 LRHOST_RELOAD_CONTENT=expected.ndd run secondary; \
+	./dd_ipl_hle_test$(EXE_EXT) check "$$dir/ram.bin" 43
 
 # A straight-line block longer than ari64's instruction buffer, booted
 # through the core with each CPU core. Built with SANITIZER=address,undefined

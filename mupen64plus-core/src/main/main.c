@@ -263,10 +263,16 @@ static void gs_apply_cheats(struct cheat_ctx* ctx)
     }
 }
 
+extern int g_rsp_force_halt;
+
 /* called on vertical interrupt.
  * Allow the core to perform various things */
 void new_vi(void)
 {
+    if (g_rsp_force_halt) {
+        stop_device(&g_dev);
+        return;
+    }
 #if defined(PROFILE)
     timed_sections_refresh();
 #endif
@@ -274,6 +280,7 @@ void new_vi(void)
     gs_apply_cheats(&g_cheat_ctx);
 
     main_check_inputs();
+    n64_save_end_frame(g_dev.vi.expected_refresh_rate);
     retro_return(false);
 }
 
@@ -548,6 +555,8 @@ static int load_dd_disk(struct dd_disk* dd_disk, const struct storage_backend_in
     dd_disk->istorage = &g_ifile_storage_ro;
     dd_disk->save_storage = fstorage_save;
     dd_disk->isave_storage = fstorage_save ? &g_ifile_storage : NULL;
+    if (fstorage_save)
+        fstorage_save->save_slot = N64_SAVE_DD;
     dd_disk->format = layout.format;
     dd_disk->development = layout.development;
     dd_disk->region = DDREGION_UNKNOWN;
@@ -581,6 +590,9 @@ static int load_dd_disk(struct dd_disk* dd_disk, const struct storage_backend_in
     if (w == DD_REGION_JP || w == DD_REGION_US || w == DD_REGION_DV) {
         DebugMessage(M64MSG_WARNING, "Loading a saved disk");
     }
+    n64_save_add_file(N64_SAVE_DD, g_media_loader.get_dd_disk
+        ? RETRO_SAVE_ROOT_ABSOLUTE : RETRO_SAVE_ROOT_SYSTEM_DIR,
+        save_filename, retro_dd_content_index);
 
     free(dd_disk_filename);
     return 1;
@@ -603,6 +615,7 @@ no_disk:
 
 static void close_dd_disk(struct dd_disk* disk)
 {
+    n64_save_remove_file(N64_SAVE_DD);
     if (disk->save_storage != NULL) {
         /* no need to close save_storage as it is a child of disk->storage */
         free(disk->save_storage);
@@ -675,6 +688,8 @@ static void release_gb_rom(void* opaque)
 static void init_gb_ram(void* opaque, size_t ram_size, void** storage, const struct storage_backend_interface** istorage)
 {
     struct gb_cart_data* data = (struct gb_cart_data*)opaque;
+    unsigned slot = N64_SAVE_TPAK1 + data->control_id;
+    unsigned root = RETRO_SAVE_ROOT_ABSOLUTE;
 
     /* Ask the core loader for ram filename */
     char* ram_filename = (g_media_loader.get_gb_cart_ram == NULL)
@@ -687,9 +702,12 @@ static void init_gb_ram(void* opaque, size_t ram_size, void** storage, const str
     if (ram_filename == NULL || strlen(ram_filename) == 0) {
         free(ram_filename);
         ram_filename = get_gb_ram_path(namefrompath(data->rom_fstorage.filename), data->control_id+1);
+        root = RETRO_SAVE_ROOT_SAVE_DIR;
         if (ram_filename == NULL)
             ram_filename = strdup("");
     }
+    else if (!g_media_loader.get_gb_cart_ram && retro_transferpak_ram_sidecar)
+        root = RETRO_SAVE_ROOT_CONTENT_DIR;
 
     /* Open RAM file
      * if file doesn't exists provide default content */
@@ -705,16 +723,19 @@ static void init_gb_ram(void* opaque, size_t ram_size, void** storage, const str
     log_cb(RETRO_LOG_INFO, "GB Loader RAM: %s - %zu\n",
             data->ram_fstorage.filename,
             data->ram_fstorage.size);
+    data->ram_fstorage.save_slot = slot;
+    n64_save_add_file(slot, root, data->ram_fstorage.filename, 0);
 
     /* init GB RAM storage */
     *storage = &data->ram_fstorage;
-    *istorage = &g_ifile_storage;
+    *istorage = n64_save_can_persist() ? &g_ifile_storage : &g_ifile_storage_ro;
 }
 
 static void release_gb_ram(void* opaque)
 {
     struct gb_cart_data* data = (struct gb_cart_data*)opaque;
 
+    n64_save_remove_file(N64_SAVE_TPAK1 + data->control_id);
     close_file_storage(&data->ram_fstorage);
 
     memset(&data->ram_fstorage, 0, sizeof(data->ram_fstorage));
@@ -758,6 +779,7 @@ void main_change_gb_cart(int control_id)
 */
 extern gfx_plugin_functions gfx_gln64;
 extern rsp_plugin_functions rsp_hle;
+static bool l_game_plugins_closed;
 
 unsigned int r4300_emumode;
 /* Which JIT backend EMUMODE_DYNAREC uses: 0 = ari64 new dynarec, 1 = Hacktarux.
@@ -811,13 +833,14 @@ m64p_error main_run(void)
      * with controller/pak messages once per frame and redundantly reinitializing
      * everything). The re-entry path only touches globals, so it is safe here. */
     if (l_setup_done) {
-        /* Clear the per-frame stop latches and run a slice; run_device
-         * returns when retro_return sets them again. */
         R4300_CLEAR_FRAME_STOP(&g_dev.r4300);
         run_device(&g_dev);
-        return M64ERR_SUCCESS;
+        if (frame_break)
+            return M64ERR_SUCCESS;
+        goto stopped;
     }
 
+    l_game_plugins_closed = false;
     emumode = r4300_emumode;
     randomize_interrupt = 0; // We don't want this right now
     no_compiled_jump = 0;
@@ -1021,7 +1044,7 @@ m64p_error main_run(void)
                     mpk_storages[i].size = MEMPAK_SIZE;
                     mpk_storages[i].filename = (void*)&mpk; /* OK for isubfile_storage */
 
-                    init_mempak(&g_dev.mempaks[i], &mpk_storages[i], &g_ifile_storage_ro);
+                    init_mempak(&g_dev.mempaks[i], &mpk_storages[i], &g_ifile_storage_save_ram);
                     l_paks[i][k] = &g_dev.mempaks[i];
 
                     if (Controls[i].Plugin == PLUGIN_MEMPAK) {
@@ -1110,10 +1133,10 @@ m64p_error main_run(void)
                 NULL, &g_iclock_ctime_plus_delta,
                 g_rom_size,
                 eeprom_type,
-                &eep, &g_ifile_storage_ro,
+                &eep, &g_ifile_storage_save_ram,
                 flashram_type,
-                &fla, &g_ifile_storage_ro,
-                &sra, &g_ifile_storage_ro,
+                &fla, &g_ifile_storage_save_ram,
+                &sra, &g_ifile_storage_save_ram,
                 NULL, dd_rtc_iclock,
                 dd_rom_size,
                 &dd_disk, dd_idisk);
@@ -1147,6 +1170,7 @@ m64p_error main_run(void)
     if (frame_break)
         return M64ERR_SUCCESS;
 
+stopped:
     /* Genuine stop: allow the one-time setup to run again for the next ROM. */
     l_setup_done = 0;
 
@@ -1176,6 +1200,7 @@ m64p_error main_run(void)
     rsp.romClosed();
     inputRomClosed();
     gfx.romClosed();
+    l_game_plugins_closed = true;
 
     // clean up
     g_EmulatorRunning = 0;
@@ -1302,6 +1327,8 @@ void mupen_main_stop(void)
 
 void mupen_main_exit(void)
 {
+   if (l_game_plugins_closed)
+       return;
    if (rsp.romClosed)   rsp.romClosed();
    inputRomClosed();
    if (gfx.romClosed)   gfx.romClosed();

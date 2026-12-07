@@ -161,15 +161,19 @@ EXPORT m64p_error CALL CoreDoCommand(m64p_command Command, int ParamInt, void *P
             if (rval == M64ERR_SUCCESS)
             {
                 l_DiskOpen = 1;
-                cheat_init(&g_cheat_ctx);
+                if (!l_ROMOpen)
+                    cheat_init(&g_cheat_ctx);
             }
             return rval;
         case M64CMD_DISK_CLOSE:
             if (g_EmulatorRunning || !l_DiskOpen)
                 return M64ERR_INVALID_STATE;
             l_DiskOpen = 0;
-            cheat_delete_all(&g_cheat_ctx);
-            cheat_uninit(&g_cheat_ctx);
+            if (!l_ROMOpen)
+            {
+                cheat_delete_all(&g_cheat_ctx);
+                cheat_uninit(&g_cheat_ctx);
+            }
             return close_disk();
         case M64CMD_PIF_OPEN:
             if (g_EmulatorRunning)

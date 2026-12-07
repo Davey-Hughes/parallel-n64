@@ -87,6 +87,8 @@ extern int  retro_savestate_result;
 
 // 64DD globals
 extern char* retro_dd_path_img;
+extern unsigned retro_dd_content_index;
+extern bool retro_transferpak_ram_sidecar;
 extern char* retro_dd_path_rom;
 
 // Other Subsystems

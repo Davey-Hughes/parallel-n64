@@ -827,6 +827,15 @@ int main(int argc, char **argv)
         }
         ft[i] = t1 - t0;
     }
+    if (getenv("LRHOST_RELOAD_CONTENT"))
+    {
+        struct retro_game_info next = { 0 };
+        next.path = getenv("LRHOST_RELOAD_CONTENT");
+        r_unload();
+        if (!r_load(&next)) { fprintf(stderr, "second content load failed\n"); return 1; }
+        for (i = 0; i < nframes; i++)
+            r_run();
+    }
     /* LRHOST_RAMDUMP=file writes the core's system RAM after the last frame */
     if (getenv("LRHOST_RAMDUMP"))
     {

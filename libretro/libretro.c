@@ -224,6 +224,8 @@ static const struct retro_subsystem_info subsystems[] = {
 };
 
 static bool transfer_pak_from_subsystem;
+bool retro_transferpak_ram_sidecar;
+unsigned retro_dd_content_index;
 
 static void set_transfer_pak_path(char** dst, const char* path)
 {
@@ -242,6 +244,7 @@ static void find_transfer_pak_sidecars(const char* content)
 
    set_transfer_pak_path(&retro_transferpak_rom_path, NULL);
    set_transfer_pak_path(&retro_transferpak_ram_path, NULL);
+   retro_transferpak_ram_sidecar = false;
    if (!content || !content[0])
       return;
 
@@ -265,7 +268,10 @@ static void find_transfer_pak_sidecars(const char* content)
 
    strcpy(path + base, ".sav");
    if (path_is_valid(path))
+   {
       set_transfer_pak_path(&retro_transferpak_ram_path, path);
+      retro_transferpak_ram_sidecar = retro_transferpak_ram_path != NULL;
+   }
 }
 
 save_memory_data saved_memory;
@@ -4011,6 +4017,7 @@ static bool retro_load_content(const struct retro_game_info *game,
    bool gln64_tried_vulkan = false;
 #endif
    format_saved_memory();
+   retro_dd_content_index = disk_data ? 1 : 0;
    g_dd_disk = NULL;
    free(retro_dd_path_img);
    retro_dd_path_img = NULL;
@@ -4270,6 +4277,8 @@ load_fail:
    free(disk_data);
    disk_data = NULL;
    disk_size = 0;
+   CoreDoCommand(M64CMD_DISK_CLOSE, 0, NULL);
+   CoreDoCommand(M64CMD_ROM_CLOSE, 0, NULL);
    n64_save_end();
    return false;
 }
@@ -4286,8 +4295,9 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info *i
       bool ok;
        if (!info || num_info < 3 || !info[1].path || !info[2].data)
          return false;
-      set_transfer_pak_path(&retro_transferpak_ram_path, info[0].path);
-      set_transfer_pak_path(&retro_transferpak_rom_path, info[1].path);
+       set_transfer_pak_path(&retro_transferpak_ram_path, info[0].path);
+       set_transfer_pak_path(&retro_transferpak_rom_path, info[1].path);
+       retro_transferpak_ram_sidecar = false;
       transfer_pak_from_subsystem = true;
        ok = retro_load_content(&info[2], 2);
       transfer_pak_from_subsystem = false;
@@ -4314,10 +4324,7 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info *i
 
 void retro_unload_game(void)
 {
-    /* Force the RSP plugin's run loop to bail: the EmuThreadStep() below
-     * drives one more emulation step, and parallel-rsp's DoRspCycles spins
-     * until SP_STATUS_HALT, which a half-finished task may never reach.
-     * Cleared again in retro_load_game(). */
+    /* Stop both processors before retiring the device storage. */
     g_rsp_force_halt = 1;
     mupencorestop = 1;
     first_time = 1;
@@ -4336,6 +4343,7 @@ void retro_unload_game(void)
      * retro_deinit(), unchanged. */
     g_EmulatorRunning = 0;
 
+    CoreDoCommand(M64CMD_DISK_CLOSE, 0, NULL);
     CoreDoCommand(M64CMD_ROM_CLOSE, 0, NULL);
 #if defined(__SWITCH2__) && defined(NEW_DYNAREC)
     switch2_jit_close();
@@ -4624,6 +4632,7 @@ void retro_run (void)
    }
 
    emu_step_render();
+   n64_save_publish_changes();
 
    /* Hand over the audio the DAC clocked out during this frame, then
     * emit it as a single batch.  Asking the AI here rather than waiting
