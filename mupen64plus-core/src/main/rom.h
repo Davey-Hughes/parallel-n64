@@ -24,6 +24,8 @@
 #define __ROM_H__
 
 #include <md5.h>
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "api/m64p_types.h"
@@ -43,6 +45,25 @@ m64p_error close_rom(void);
 
 m64p_error open_disk(void);
 m64p_error close_disk(void);
+
+struct file_storage;
+
+struct dd_image_layout
+{
+    unsigned int format;
+    unsigned int development;
+    size_t offset_sys;
+    size_t offset_id;
+    size_t offset_ram;
+    size_t size_ram;
+};
+
+/* Takes ownership until the drive takes the prepared image or the load ends. */
+void dd_set_memory_image(uint8_t* data, size_t size);
+size_t dd_memory_image_size(void);
+bool dd_take_memory_image(struct file_storage* storage, struct dd_image_layout* layout);
+void dd_clear_memory_image(void);
+bool dd_prepare_image(struct file_storage* storage, struct dd_image_layout* layout);
 
 extern int g_rom_size;
 

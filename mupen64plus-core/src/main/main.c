@@ -97,6 +97,7 @@
 #endif
 #endif
 #include <libretro_memory.h>
+#include <save_items.h>
 #include <mupen64plus-next_common.h>
 #include "device/r4300/r4300.h"
 
@@ -448,14 +449,16 @@ static int load_dd_disk(struct dd_disk* dd_disk, const struct storage_backend_in
     char* dd_disk_filename = (g_media_loader.get_dd_disk == NULL)
         ? (retro_dd_path_img ? strdup(retro_dd_path_img) : NULL)
         : g_media_loader.get_dd_disk(g_media_loader.cb_data);
+    size_t dd_size = g_media_loader.get_dd_disk ? 0 : dd_memory_image_size();
+    bool prepared = false;
+    struct dd_image_layout layout;
+    const char* save_filename = NULL;
 
     /* handle the no disk case */
     if (dd_disk_filename == NULL || strlen(dd_disk_filename) == 0)
         goto no_disk;
 
-    /* Get DD Disk size */
-    size_t dd_size = 0;
-    if (get_file_size(dd_disk_filename, &dd_size) != file_ok) {
+    if (!dd_size && get_file_size(dd_disk_filename, &dd_size) != file_ok) {
         DebugMessage(M64MSG_ERROR, "Can't get DD disk file size");
         goto no_disk;
     }
@@ -478,33 +481,24 @@ static int load_dd_disk(struct dd_disk* dd_disk, const struct storage_backend_in
     }
 
     /* Determine save file name */
-    const char* save_filename = get_dd_disk_save_path(dd_disk_filename, save_format);
+    save_filename = get_dd_disk_save_path(dd_disk_filename, save_format);
     if (save_filename == NULL) {
         DebugMessage(M64MSG_ERROR, "Failed to get DD save path, DD will be read-only.");
         save_format = -1;
     }
 
-    /* Try loading *.{nd,d6}r file first (if SaveDiskFormat == 0) */
-    if (save_format == 0)
+    if (save_format != 0 || open_rom_file_storage(fstorage, save_filename) != file_ok)
     {
-        if (open_rom_file_storage(fstorage, save_filename) != file_ok) {
+        if (save_format == 0)
             DebugMessage(M64MSG_WARNING, "Failed to load DD Disk save: %s.", save_filename);
-
-            /* Try loading regular disk file */
-            if (open_rom_file_storage(fstorage, dd_disk_filename) != file_ok) {
-                DebugMessage(M64MSG_ERROR, "Failed to load DD Disk: %s.", dd_disk_filename);
-                goto free_fstorage;
-            }
-        }
-    }
-    else
-    {
-        /* Try loading regular disk file */
-        if (open_rom_file_storage(fstorage, dd_disk_filename) != file_ok) {
+        if (!g_media_loader.get_dd_disk)
+            prepared = dd_take_memory_image(fstorage, &layout);
+        if (!prepared && open_rom_file_storage(fstorage, dd_disk_filename) != file_ok) {
             DebugMessage(M64MSG_ERROR, "Failed to load DD Disk: %s.", dd_disk_filename);
             goto free_fstorage;
         }
     }
+    dd_clear_memory_image();
 
     /* Force fstorage to point to save_filename, to redirect all writes to save file,
      * (and to avoid corrupting 64DD dump)
@@ -513,32 +507,21 @@ static int load_dd_disk(struct dd_disk* dd_disk, const struct storage_backend_in
      */
     fstorage->filename = save_filename;
 
-    /* Scan disk to deduce disk format and other parameters and expand its size for D64 */
-    unsigned int format = 0;
-    unsigned int development = 0;
-    size_t offset_sys = 0;
-    size_t offset_id = 0;
-    size_t offset_ram = 0;
-    size_t size_ram = 0;
-    uint8_t* new_data = scan_and_expand_disk_format(fstorage->data, fstorage->size, &format, &development, &offset_sys, &offset_id, &offset_ram, &size_ram);
-    if (new_data == NULL) {
+    if (!prepared && !dd_prepare_image(fstorage, &layout)) {
         DebugMessage(M64MSG_ERROR, "Wrong disk format");
         goto wrong_disk_format;
-    }
-    else {
-        fstorage->data = new_data;
     }
 
     /* Load RAM save data (if SaveDiskFormat == 1) */
     if (save_format == 1)
     {
-        if (read_from_file(save_filename, &fstorage->data[offset_ram], size_ram) != file_ok)
+        if (read_from_file(save_filename, &fstorage->data[layout.offset_ram], layout.size_ram) != file_ok)
         {
             DebugMessage(M64MSG_WARNING, "Failed to load DD Disk RAM area (*.ram): %s.", save_filename);
         }
     }
 
-    switch(save_format)
+    switch(n64_save_can_persist() ? save_format : -1)
     {
     case 0: /* Full disk */
         *dd_idisk = &g_istorage_disk_full;
@@ -550,8 +533,8 @@ static int load_dd_disk(struct dd_disk* dd_disk, const struct storage_backend_in
     case 1: /* RAM only */
         *dd_idisk = &g_istorage_disk_ram_only;
         fstorage_save->filename = save_filename;
-        fstorage_save->data = &fstorage->data[offset_ram];
-        fstorage_save->size = size_ram;
+        fstorage_save->data = &fstorage->data[layout.offset_ram];
+        fstorage_save->size = layout.size_ram;
         fstorage_save->first_access = 1;
         break;
     default: /* read only */
@@ -564,13 +547,13 @@ static int load_dd_disk(struct dd_disk* dd_disk, const struct storage_backend_in
     dd_disk->storage = fstorage;
     dd_disk->istorage = &g_ifile_storage_ro;
     dd_disk->save_storage = fstorage_save;
-    dd_disk->isave_storage = (save_format >= 0) ? &g_ifile_storage : NULL;
-    dd_disk->format = format;
-    dd_disk->development = development;
+    dd_disk->isave_storage = fstorage_save ? &g_ifile_storage : NULL;
+    dd_disk->format = layout.format;
+    dd_disk->development = layout.development;
     dd_disk->region = DDREGION_UNKNOWN;
-    dd_disk->offset_sys = offset_sys;
-    dd_disk->offset_id = offset_id;
-    dd_disk->offset_ram = offset_ram;
+    dd_disk->offset_sys = layout.offset_sys;
+    dd_disk->offset_id = layout.offset_id;
+    dd_disk->offset_ram = layout.offset_ram;
 
     /* Generate LBA conversion table */
     GenerateLBAToPhysTable(dd_disk);
@@ -578,7 +561,7 @@ static int load_dd_disk(struct dd_disk* dd_disk, const struct storage_backend_in
     DebugMessage(M64MSG_INFO, "DD Disk: %s - %zu - %s",
             dd_disk_filename,
             (*dd_idisk)->size(dd_disk),
-            get_disk_format_name(format));
+            get_disk_format_name(layout.format));
 
     /* Get region from disk and byteswap it as needed */
     uint32_t w = *(uint32_t*)(*dd_idisk)->data(dd_disk);
@@ -587,7 +570,7 @@ static int load_dd_disk(struct dd_disk* dd_disk, const struct storage_backend_in
     }
     
     /* Set region in dd_disk */
-    if (w == DD_REGION_DV || development) {
+    if (w == DD_REGION_DV || layout.development) {
         dd_disk->region = DDREGION_DEV;
     } else if (w == DD_REGION_JP) {
         dd_disk->region = DDREGION_JAPAN;
@@ -605,10 +588,13 @@ static int load_dd_disk(struct dd_disk* dd_disk, const struct storage_backend_in
 wrong_disk_format:
     /* no need to close save_storage as it is a child of disk->storage */
     close_file_storage(fstorage);
+    save_filename = NULL;
 free_fstorage:
+    free((void*)save_filename);
     free(fstorage);
     free(fstorage_save);
 no_disk:
+    dd_clear_memory_image();
     free(dd_disk_filename);
     *dd_idisk = NULL;
 
@@ -1229,8 +1215,8 @@ on_gfx_open_failure:
     close_file_storage(&fla);
     close_file_storage(&eep);
     close_file_storage(&mpk);
-    close_dd_disk(&dd_disk);
 #endif
+    close_dd_disk(&dd_disk);
 
     /* reset pif */
     close_pif();

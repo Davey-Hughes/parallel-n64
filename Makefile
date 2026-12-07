@@ -1293,17 +1293,17 @@ LRHOST_LIBS :=
 else
 LRHOST_LIBS := -ldl
 endif
-lrhost$(EXE_EXT): tools/lrhost.c $(LIBRETRO_COMM_DIR)/features/features_cpu.o
+lrhost$(EXE_EXT): tools/lrhost.c libretro/save_api_trial.h $(LIBRETRO_COMM_DIR)/features/features_cpu.o
 	$(CC) $(CPPFLAGS) $(CFLAGS) -w $< $(LIBRETRO_COMM_DIR)/features/features_cpu.o -o $@ $(LRHOST_LIBS) -lpthread -lm
 
 # The same host with a Vulkan HW context (headless; lavapipe works), for
 # running parallel-rdp: make lrhost_vk
-lrhost_vk$(EXE_EXT): tools/lrhost.c tools/lrhost_vulkan.h $(LIBRETRO_COMM_DIR)/features/features_cpu.o
+lrhost_vk$(EXE_EXT): tools/lrhost.c tools/lrhost_vulkan.h libretro/save_api_trial.h $(LIBRETRO_COMM_DIR)/features/features_cpu.o
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DLRHOST_VULKAN -I$(VIDEODIR_PARALLEL)/parallel-rdp/vulkan-headers/include -w $< $(LIBRETRO_COMM_DIR)/features/features_cpu.o -o $@ $(LRHOST_LIBS) -lpthread -lm
 
 # The same host with an OpenGL HW context (headless EGL; Mesa's llvmpipe
 # with EGL_PLATFORM=surfaceless works), for the GL renderers: make lrhost_gl
-lrhost_gl$(EXE_EXT): tools/lrhost.c tools/lrhost_gl.h $(LIBRETRO_COMM_DIR)/features/features_cpu.o
+lrhost_gl$(EXE_EXT): tools/lrhost.c tools/lrhost_gl.h libretro/save_api_trial.h $(LIBRETRO_COMM_DIR)/features/features_cpu.o
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DLRHOST_GL -w $< $(LIBRETRO_COMM_DIR)/features/features_cpu.o -o $@ $(LRHOST_LIBS) -lEGL -lpthread -lm
 
 # Glitch64 run on the GL the host gives it (headless EGL in the GL lane),
@@ -1492,6 +1492,37 @@ check-dd-ipl: $(TARGET) lrhost$(EXE_EXT) dd_ipl_hle_test$(EXE_EXT)
 			parallel-n64-cpucore=pure_interpreter > /dev/null ); \
 		./dd_ipl_hle_test$(EXE_EXT) check $(DD_IPL_CHECK_DIR)/ram_$$n.bin $$n; \
 	done; rm -rf $(DD_IPL_CHECK_DIR)
+
+.PHONY: check-dd-memory
+check-dd-memory: $(TARGET) lrhost$(EXE_EXT) dd_ipl_hle_test$(EXE_EXT)
+	@set -eu; dir=$$(mktemp -d dd_memory_check.XXXXXX); trap 'rm -rf "$${dir:?}"' EXIT; \
+	mkdir "$$dir/lrhost-system"; \
+	./dd_ipl_hle_test$(EXE_EXT) disk "$$dir/original.ndd" 8; \
+	run() { (cd "$$dir" && LRHOST_VFS=1 LRHOST_SAVE_INSTANCE="$$1" LRHOST_RAMDUMP=ram.bin \
+		../lrhost$(EXE_EXT) "$(abspath $(TARGET))" original.ndd 4 parallel-n64-gfxplugin=angrylion \
+		parallel-n64-rspplugin=hle parallel-n64-cpucore=pure_interpreter >/dev/null); }; \
+	run primary; \
+	./dd_ipl_hle_test$(EXE_EXT) check "$$dir/ram.bin" 8; \
+	set -- "$$dir"/lrhost-system/parallel_n64_dd_*.ndd; \
+	test "$$#" -eq 1 && test -f "$$1"; \
+	staged="$$1"; \
+	cmp "$$dir/original.ndd" "$$staged"; \
+	rm -f "$$staged"; \
+	printf '\350\110\323\026%060d' 0 > "$$dir/bad.ndd"; \
+	LRHOST_REFUSE_VFS_WRITES=1 LRHOST_REJECT_FIRST=bad.ndd LRHOST_LOAD_ONLY=1 run read-only; \
+	for instance in read-only secondary; do \
+		LRHOST_REFUSE_VFS_WRITES=1 run "$$instance"; \
+		test ! -e "$$staged" && test ! -e "$$staged.disk_save"; \
+		./dd_ipl_hle_test$(EXE_EXT) check "$$dir/ram.bin" 8; \
+	done; \
+	./dd_ipl_hle_test$(EXE_EXT) disk "$$staged.disk_save" 43; \
+	cp "$$staged.disk_save" "$$dir/expected.ndd"; \
+	for instance in read-only secondary; do \
+		LRHOST_REFUSE_VFS_WRITES=1 run "$$instance"; \
+		test ! -e "$$staged"; \
+		cmp "$$dir/expected.ndd" "$$staged.disk_save"; \
+		./dd_ipl_hle_test$(EXE_EXT) check "$$dir/ram.bin" 43; \
+	done
 
 # A straight-line block longer than ari64's instruction buffer, booted
 # through the core with each CPU core. Built with SANITIZER=address,undefined

@@ -270,6 +270,54 @@ m64p_error close_rom(void)
     return M64ERR_SUCCESS;
 }
 
+static struct file_storage dd_memory_image;
+static struct dd_image_layout dd_memory_layout;
+
+void dd_clear_memory_image(void)
+{
+    close_file_storage(&dd_memory_image);
+    dd_memory_image.size = 0;
+}
+
+void dd_set_memory_image(uint8_t* data, size_t size)
+{
+    dd_clear_memory_image();
+    dd_memory_image.data = data;
+    dd_memory_image.size = size;
+    dd_memory_image.first_access = 1;
+}
+
+size_t dd_memory_image_size(void)
+{
+    return dd_memory_image.size;
+}
+
+bool dd_take_memory_image(struct file_storage* storage, struct dd_image_layout* layout)
+{
+    if (!dd_memory_image.data)
+        return false;
+
+    *storage = dd_memory_image;
+    *layout = dd_memory_layout;
+    dd_memory_image.data = NULL;
+    dd_memory_image.size = 0;
+    return true;
+}
+
+bool dd_prepare_image(struct file_storage* storage, struct dd_image_layout* layout)
+{
+    uint8_t* prepared;
+
+    memset(layout, 0, sizeof(*layout));
+    prepared = scan_and_expand_disk_format(storage->data, storage->size,
+        &layout->format, &layout->development, &layout->offset_sys,
+        &layout->offset_id, &layout->offset_ram, &layout->size_ram);
+    if (!prepared)
+        return false;
+    storage->data = prepared;
+    return true;
+}
+
 m64p_error open_disk(void)
 {
     md5_state_t state;
@@ -277,52 +325,34 @@ m64p_error open_disk(void)
     romdatabase_entry* entry;
     char buffer[256];
     int i;
+    struct file_storage file_image;
+    struct dd_image_layout file_layout;
+    struct file_storage* image = &file_image;
+    struct dd_image_layout* layout = &file_layout;
+    char* filename = NULL;
 
-    /* ask the core loader for DD disk filename */
     extern char* retro_dd_path_img;
-    char* dd_disk_filename = (g_media_loader.get_dd_disk == NULL)
-        ? (retro_dd_path_img ? strdup(retro_dd_path_img) : NULL)
-        : g_media_loader.get_dd_disk(g_media_loader.cb_data);
-
-    /* handle the no disk case */
-    if (dd_disk_filename == NULL || strlen(dd_disk_filename) == 0) {
-        goto no_disk;
-    }
-
-    /* Get DD Disk size */
-    size_t dd_size = 0;
-    if (get_file_size(dd_disk_filename, &dd_size) != file_ok) {
-        goto no_disk;
-    }
-
-    struct file_storage* fstorage = malloc(sizeof(struct file_storage));
-    if (fstorage == NULL) {
-        goto no_disk;
-    }
-
-    /* Try loading regular disk file */
-    if (open_rom_file_storage(fstorage, dd_disk_filename) != file_ok) {
-        goto free_fstorage;
-    }
-
-    /* Scan disk to deduce disk format and other parameters and expand its size for D64 */
-    unsigned int format = 0;
-    unsigned int development = 0;
-    size_t offset_sys = 0;
-    size_t offset_id = 0;
-    size_t offset_ram = 0;
-    size_t size_ram = 0;
-    uint8_t* new_data = scan_and_expand_disk_format(fstorage->data, fstorage->size, &format, &development, &offset_sys, &offset_id, &offset_ram, &size_ram);
-    if (new_data == NULL) {
-        goto wrong_disk_format;
+    if (!g_media_loader.get_dd_disk && dd_memory_image.data) {
+        image = &dd_memory_image;
+        layout = &dd_memory_layout;
     }
     else {
-        fstorage->data = new_data;
+        filename = g_media_loader.get_dd_disk
+            ? g_media_loader.get_dd_disk(g_media_loader.cb_data)
+            : (retro_dd_path_img ? strdup(retro_dd_path_img) : NULL);
+        if (!filename || !*filename || open_rom_file_storage(image, filename) != file_ok) {
+            free(filename);
+            goto no_disk;
+        }
+    }
+    if (!dd_prepare_image(image, layout)) {
+        close_file_storage(image);
+        goto no_disk;
     }
 
     /* Calculate MD5 hash  */
     md5_init(&state);
-    md5_append(&state, (const md5_byte_t*)(fstorage->data), fstorage->size);
+    md5_append(&state, (const md5_byte_t*)image->data, image->size);
     md5_finish(&state, digest);
     for ( i = 0; i < 16; ++i )
         sprintf(buffer+i*2, "%02X", digest[i]);
@@ -378,26 +408,18 @@ m64p_error open_disk(void)
         memset(ROM_PARAMS.headername, 0, 20);
     }
 
-    close_file_storage(fstorage);
-    free(fstorage);
+    if (image == &file_image)
+        close_file_storage(image);
     return M64ERR_SUCCESS;
 
-wrong_disk_format:
-    close_file_storage(fstorage);
-    dd_disk_filename = NULL; /* already freed in close_file_storage */
-free_fstorage:
-    free(fstorage);
 no_disk:
-    if (dd_disk_filename != NULL) {
-        free(dd_disk_filename);
-    }
-
     DebugMessage(M64MSG_ERROR, "open_disk(): not a valid disk image");
     return M64ERR_INPUT_INVALID;
 }
 
 m64p_error close_disk(void)
 {
+    dd_clear_memory_image();
     DebugMessage(M64MSG_STATUS, "Disk closed.");
     return M64ERR_SUCCESS;
 }

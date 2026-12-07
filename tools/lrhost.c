@@ -57,6 +57,9 @@
 #include <math.h>
 #include <stdarg.h>
 #include <libretro.h>
+#ifndef RETRO_SAVE_INTERFACE_VERSION
+#include "../libretro/save_api_trial.h"
+#endif
 #ifdef LRHOST_GL
 #include "lrhost_gl.h"
 #endif
@@ -295,8 +298,14 @@ static struct retro_vfs_file_handle *vfs_open(const char *path, unsigned mode, u
         : mode == RETRO_VFS_FILE_ACCESS_WRITE ? "wb"
         : (mode & RETRO_VFS_FILE_ACCESS_UPDATE_EXISTING) ? "r+b" : "w+b";
     struct retro_vfs_file_handle *h;
-    FILE *f = path ? fopen(vfs_real(path), m) : NULL;
+    FILE *f;
     (void)hints;
+    if ((mode & RETRO_VFS_FILE_ACCESS_WRITE) && getenv("LRHOST_REFUSE_VFS_WRITES"))
+    {
+        fprintf(stderr, "unexpected VFS write: %s\n", path);
+        exit(1);
+    }
+    f = path ? fopen(vfs_real(path), m) : NULL;
     if (!f) return NULL;
     h = (struct retro_vfs_file_handle*)calloc(1, sizeof(*h));
     h->f = f; h->path = strdup(path);
@@ -417,6 +426,24 @@ static bool env_cb(unsigned cmd, void *data)
         return false;
     switch (cmd)
     {
+    case RETRO_ENVIRONMENT_GET_SAVE_FRONTEND_INTERFACE:
+    {
+        const char *name = getenv("LRHOST_SAVE_INSTANCE");
+        struct retro_save_frontend_interface *iface = data;
+        if (!name)
+            return false;
+        if (strcmp(name, "secondary") == 0)
+            iface->instance = RETRO_SAVE_INSTANCE_SECONDARY;
+        else if (strcmp(name, "read-only") == 0)
+            iface->instance = RETRO_SAVE_INSTANCE_READ_ONLY;
+        else if (strcmp(name, "primary") == 0)
+            iface->instance = RETRO_SAVE_INSTANCE_PRIMARY;
+        else
+            return false;
+        return true;
+    }
+    case RETRO_ENVIRONMENT_SET_SAVE_INTERFACE:
+        return getenv("LRHOST_SAVE_INSTANCE") != NULL;
     case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
         ((struct retro_log_callback*)data)->log = log_cb; return true;
     case RETRO_ENVIRONMENT_GET_VFS_INTERFACE:
@@ -643,6 +670,12 @@ int main(int argc, char **argv)
     set_video(video_cb); set_audio(audio_sample_cb); set_audio_batch(audio_batch_cb);
     set_input_poll(input_poll_cb); set_input_state(input_state_cb);
 
+    if (getenv("LRHOST_REJECT_FIRST"))
+    {
+        struct retro_game_info bad = { 0 };
+        bad.path = getenv("LRHOST_REJECT_FIRST");
+        if (r_load(&bad)) { fprintf(stderr, "unexpected successful load\n"); return 1; }
+    }
     if (getenv("LRHOST_VFS"))
     {
         /* by path only, a path only the VFS opens */
@@ -661,6 +694,13 @@ int main(int argc, char **argv)
     game.meta = NULL;
     load_ms = now_ms();
     if (!r_load(&game)) { fprintf(stderr, "retro_load_game failed\n"); return 1; }
+    if (getenv("LRHOST_LOAD_ONLY"))
+    {
+        r_unload();
+        r_deinit();
+        free((void*)game.data);
+        return 0;
+    }
 #ifdef LRHOST_GL
     if (gl_hw.context_type == RETRO_HW_CONTEXT_OPENGL || gl_hw.context_type == RETRO_HW_CONTEXT_OPENGL_CORE)
     {

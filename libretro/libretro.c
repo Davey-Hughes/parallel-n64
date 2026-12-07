@@ -1122,47 +1122,43 @@ static bool emu_step_load_data()
       /* connect saved_memory.disk to disk */
       g_dd_disk = saved_memory.disk;
 
-      /* The current core reads the DD disk and IPL by *filename*
-       * (open_disk() for MD5/settings and load_dd_disk() for the drive both
-       * fall back to retro_dd_path_img; load_dd_rom() reads the IPL from the
-       * system dir).  The old buffer-based M64CMD_DISK_OPEN/M64CMD_DDROM_OPEN
-       * commands this block used to call are a stale API the core no longer
-       * implements, so DISK_OPEN(buffer) was rejected and 64DD never loaded.
-       * Stage the disk image to a file and point the loader at it. */
       {
          char disk_tmp_path[512];
-         RFILE* df;
+         char ipl_path[512];
 
          dd_staged_name(disk_tmp_path, sizeof(disk_tmp_path), dir, slash,
                         disk_data, disk_size);
-         df = filestream_open(disk_tmp_path, RETRO_VFS_FILE_ACCESS_WRITE, RETRO_VFS_FILE_ACCESS_HINT_NONE);
-         if (df == NULL)
+         if (n64_save_can_persist())
          {
-            if (log_cb)
-               log_cb(RETRO_LOG_ERROR, "mupen64plus: couldn't stage DD disk image\n");
-            goto load_fail;
-         }
-         if (filestream_write(df, disk_data, disk_size) != (int64_t)disk_size)
-         {
-            if (log_cb)
-               log_cb(RETRO_LOG_ERROR, "mupen64plus: short write staging DD disk image\n");
+            RFILE* df = filestream_open(disk_tmp_path,
+                  RETRO_VFS_FILE_ACCESS_WRITE, RETRO_VFS_FILE_ACCESS_HINT_NONE);
+            if (df == NULL)
+            {
+               if (log_cb)
+                  log_cb(RETRO_LOG_ERROR, "mupen64plus: couldn't stage DD disk image\n");
+               goto load_fail;
+            }
+            if (filestream_write(df, disk_data, disk_size) != (int64_t)disk_size)
+            {
+               if (log_cb)
+                  log_cb(RETRO_LOG_ERROR, "mupen64plus: short write staging DD disk image\n");
+               filestream_close(df);
+               goto load_fail;
+            }
             filestream_close(df);
-            goto load_fail;
          }
-         filestream_close(df);
-
-         if (retro_dd_path_img)
-            free(retro_dd_path_img);
-         retro_dd_path_img = strdup(disk_tmp_path);
-
-         /* IPL: load_dd_rom() prefers retro_dd_path_rom when set */
-         if (retro_dd_path_rom)
-            free(retro_dd_path_rom);
+         else
          {
-            char ipl_path[512];
-            snprintf(ipl_path, sizeof(ipl_path), "%s%c64DD_IPL.bin", dir, slash);
-            retro_dd_path_rom = strdup(ipl_path);
+            /* Keep the same .disk_save identity without writing the image. */
+            dd_set_memory_image(disk_data, disk_size);
+            disk_data = NULL;
          }
+
+         retro_dd_path_img = strdup(disk_tmp_path);
+         snprintf(ipl_path, sizeof(ipl_path), "%s%c64DD_IPL.bin", dir, slash);
+         retro_dd_path_rom = strdup(ipl_path);
+         if (!retro_dd_path_img || !retro_dd_path_rom)
+            goto load_fail;
       }
 
       free(disk_data);
@@ -1191,6 +1187,7 @@ static bool emu_step_load_data()
    return loaded;
 
 load_fail:
+   dd_clear_memory_image();
    free(cart_data);
    cart_data = NULL;
    free(disk_data);
@@ -2150,6 +2147,7 @@ void retro_deinit(void)
 {
    mupen_main_stop();
    mupen_main_exit();
+   dd_clear_memory_image();
 
    set_transfer_pak_path(&retro_transferpak_rom_path, NULL);
    set_transfer_pak_path(&retro_transferpak_ram_path, NULL);
@@ -4268,6 +4266,7 @@ static bool retro_load_content(const struct retro_game_info *game,
    return true;
 
 load_fail:
+   dd_clear_memory_image();
    free(disk_data);
    disk_data = NULL;
    disk_size = 0;
@@ -4323,7 +4322,9 @@ void retro_unload_game(void)
     mupencorestop = 1;
     first_time = 1;
 
-    EmuThreadStep();
+    if (g_EmulatorRunning)
+        EmuThreadStep();
+    dd_clear_memory_image();
 
     /* The run loop has stopped (mupencorestop above; r4300_execute torn
      * down).  Mark the emulator stopped so the core lets us release the
